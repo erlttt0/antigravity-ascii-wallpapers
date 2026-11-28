@@ -193,7 +193,9 @@ main() {
     printf "%s\n" "$output"
     echo ""
     if [ "$ACTION" = "install" ]; then
-      ok "Done! Reopen Antigravity and click Themes (or press Cmd+Option+W / Ctrl+Alt+W)."
+      if [[ "$output" != *"Installed Antigravity Wallpapers "* ]]; then
+        ok "Done! Reopen Antigravity and click Themes (or press Cmd+Option+W / Ctrl+Alt+W)."
+      fi
     elif [ "$ACTION" = "uninstall" ] || [ "$ACTION" = "restore" ]; then
       ok "Done! Reopen Antigravity to use the original stock look."
     fi

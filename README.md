@@ -30,7 +30,7 @@ Live, animated backgrounds for the [Antigravity](https://antigravity.google) des
 - Linux, macOS, or Windows, with Antigravity installed in a default location (`/opt/Antigravity` or `/usr/share/antigravity` on Linux, `/Applications/Antigravity.app` on macOS, `%LOCALAPPDATA%\Programs\antigravity` or `%ProgramFiles%\Antigravity` on Windows), or passed as an argument / `ANTIGRAVITY_APP_PATH`.
 - [Node.js](https://nodejs.org) 18 or newer.
 
-Signed macOS builds of Antigravity cannot use this mod. Replacing an archive inside the signed app breaks macOS signature verification. If an earlier install caused a “damaged” warning, follow [Uninstall](#uninstall) below.
+On macOS, the installer verifies your Google-signed app and builds a locally signed copy at `~/Applications/Antigravity Wallpapers.app`. Open that copy to use the wallpapers. If an earlier installer caused a “damaged” warning in the original app, follow [Uninstall](#uninstall) before installing the copy.
 
 Versions **2.29.0** and **2.28.2** were inspected by hand. Other versions are checked automatically before anything is changed (see [Safety checks](#safety-checks)), and the installer refuses any build that fails them.
 
@@ -40,29 +40,33 @@ Versions **2.29.0** and **2.28.2** were inspected by hand. Other versions are ch
 
 Close Antigravity completely, then run one command in Terminal (macOS / Linux) or PowerShell (Windows):
 
-**Linux (also works with unsigned macOS builds):**
+**macOS & Linux:**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpapers/main/install.sh | bash
 ```
-*(Automatically retries with `sudo` if `/Applications` or `/opt` requires administrator privileges.)*
+Linux installs may require administrator privileges in `/opt`. Install the macOS copy as your regular user.
 
 **Windows (PowerShell):**
 ```powershell
 irm https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpapers/main/install.ps1 | iex
 ```
 
-Reopen Antigravity and click **Themes** (or press **Cmd+Option+W** / **Ctrl+Alt+W**).
+On macOS, quit the original app and open **Antigravity Wallpapers** from your user Applications folder.
 
-Other one-liner commands on macOS & Linux:
 ```bash
-# Check status without changing anything
+open ~/Applications/"Antigravity Wallpapers.app"
+```
+
+On Linux and Windows, reopen Antigravity. Click **Themes**, or press **Cmd+Option+W** on macOS or **Ctrl+Alt+W** elsewhere.
+
+Check status on macOS or Linux.
+```bash
 curl -fsSL https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpapers/main/install.sh | bash -s -- status
+```
 
-# Dry-run archive rebuild verification
+Verify the archive rebuild without modifying the app.
+```bash
 curl -fsSL https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpapers/main/install.sh | bash -s -- verify
-
-# Install to a custom Antigravity path
-curl -fsSL https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpapers/main/install.sh | bash -s -- install /path/to/Antigravity.app
 ```
 
 ### Manual install (from local clone or ZIP)
@@ -73,16 +77,12 @@ curl -fsSL https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpaper
 
    **Linux / macOS:**
    ```bash
-   ./install.sh
-   # or directly:
    node manage-wallpapers.cjs install
    ```
-   *(If installed in `/opt` or a protected `/Applications` directory, prefix with `sudo` when running `node` directly)*
+   You can also run `bash install.sh`. Linux installs in `/opt` may need `sudo`.
 
    **Windows:**
    ```powershell
-   .\install.ps1
-   # or directly:
    node .\manage-wallpapers.cjs install
    ```
 
@@ -91,19 +91,19 @@ curl -fsSL https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpaper
    node manage-wallpapers.cjs install /path/to/Antigravity.app
    ```
 
-4. Reopen Antigravity and click **Themes**.
+4. Open **Antigravity Wallpapers** on macOS, or reopen Antigravity on Linux and Windows. Click **Themes**.
 
 To check that the archive rebuild works without changing anything, run `node manage-wallpapers.cjs verify` first. `node manage-wallpapers.cjs status` shows the detected app version, whether wallpapers are installed, and whether the build can be patched.
 
 ## After an Antigravity update
 
-Updates replace the app archive, which removes the wallpapers. Close Antigravity and re-run the install command:
+After updating the original Antigravity app, close it and rerun the install command. On macOS, quit **Antigravity Wallpapers** too so the installer can rebuild the copy.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpapers/main/install.sh | bash
 ```
 
-The installer detects the new build, runs the safety checks, and keeps the old build's backup next to the new one as `app.asar.ascii-wallpapers.backup.<old version>-<timestamp>`. You can delete that file once the new version works.
+On Linux and Windows, the installer keeps the old build's backup next to the new one as `app.asar.ascii-wallpapers.backup.<old version>-<timestamp>`. You can delete that file once the new version works.
 
 ## Uninstall
 
@@ -119,9 +119,9 @@ curl -fsSL https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpaper
 $env:ASCII_WALLPAPERS_ACTION = "uninstall"; irm https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpapers/main/install.ps1 | iex
 ```
 
-Or from a local folder: `node manage-wallpapers.cjs restore` (`uninstall` is an alias for `restore`). The original archive is kept next to the app as `app.asar.ascii-wallpapers.backup`. Restore checks hashes first and refuses to overwrite a newer app version.
+Or from a local folder, run `node manage-wallpapers.cjs uninstall`. On Linux and Windows, uninstall checks the backup's hash before restoring it and refuses to overwrite a newer app version.
 
-On signed macOS builds, uninstall also removes the wallpaper backup and receipt files from the app bundle and verifies the restored code signature. If the backup is missing or verification fails, replace the app with a [fresh download from Google](https://antigravity.google/download).
+On macOS, quit **Antigravity Wallpapers** before uninstalling the copy. If an older installer patched the original app directly, uninstall restores the original archive, removes the installer files from its bundle, and verifies the signature. If the backup is missing or verification fails, replace the app with a [fresh download from Google](https://antigravity.google/download).
 
 ## Safety checks
 

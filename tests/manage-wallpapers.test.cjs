@@ -1493,7 +1493,7 @@ async function runTrack2AsyncTests() {
       try {
         Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
         process.argv = ['node', 'manage-wallpapers.cjs', 'install', signedArchive];
-        assert.throws(() => installer.main(), /unavailable for signed macOS builds/);
+        assert.throws(() => installer.main(), /source must be an intact Google-signed Antigravity app/);
         assert.deepStrictEqual(fs.readdirSync(signedResources), ['app.asar']);
         assert.deepStrictEqual(fs.readFileSync(signedArchive), fs.readFileSync(asarPath));
       } finally {

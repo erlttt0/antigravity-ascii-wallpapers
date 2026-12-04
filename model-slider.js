@@ -22,8 +22,61 @@
       { key: 'Ultra', rawLabel: '', valuetext: 'Ultra — smartest, consumes usage limits faster' }
     ];
 
-    const MODEL_NAME_RE = /\b(gemini|claude|gpt|opus|sonnet|haiku|flash|pro|argon|o[134](?:\b|-)|deepseek|llama|qwen)\b/i;
+    const MODEL_NAME_RE = /\b(gemini|claude|gpt|opus|sonnet|haiku|flash|pro|argon|o[134](?:\b|-)|deepseek|llama|qwen|orchestrator)\b/i;
     const TIER_SUFFIX_RE = /(?:\s*\((Light|Minimal|Low|Fast|Medium|Balanced|High|Thinking|Extra\s+High|XHigh|Very\s+High|Ultra|Max)\)|\s+(Light|Minimal|Low|Fast|Medium|Balanced|High|Thinking|Extra\s+High|XHigh|Very\s+High|Ultra|Max))$/i;
+
+    let iconUid = 0;
+    function modelIconKind(name) {
+      const s = String(name || '').toLowerCase();
+      if (/\borchestrator\b/.test(s)) return 'none';
+      if (/\b(gemini|neon|carbon|hydrogen|flash|argon)\b/.test(s)) return 'gemini';
+      if (/\b(claude|opus|sonnet|haiku)\b/.test(s)) return 'claude';
+      if (/\b(gpt|o[134](?:\b|-))\b/.test(s)) return 'gpt';
+      return 'none';
+    }
+
+    function modelIconSvg(name) {
+      const kind = modelIconKind(name);
+      if (kind === 'gemini') {
+        const id = `agy-gem-${++iconUid}`;
+        return `<svg class="m-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="${id}a" x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#EA4335"/>
+              <stop offset="35%" stop-color="#FBBC04"/>
+              <stop offset="68%" stop-color="#34A853"/>
+              <stop offset="100%" stop-color="#4285F4"/>
+            </linearGradient>
+          </defs>
+          <path d="M12 1.5C12.7 7.6 16.4 11.3 22.5 12C16.4 12.7 12.7 16.4 12 22.5C11.3 16.4 7.6 12.7 1.5 12C7.6 11.3 11.3 7.6 12 1.5Z" fill="url(#${id}a)"/>
+        </svg>`;
+      }
+      if (kind === 'claude') {
+        return `<svg class="m-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <g stroke="#D97757" stroke-width="2" stroke-linecap="round">
+            <line x1="12" y1="2.5" x2="12" y2="8.5"/>
+            <line x1="12" y1="15.5" x2="12" y2="21.5"/>
+            <line x1="2.5" y1="12" x2="8.5" y2="12"/>
+            <line x1="15.5" y1="12" x2="21.5" y2="12"/>
+            <line x1="5.3" y1="5.3" x2="9.5" y2="9.5"/>
+            <line x1="14.5" y1="14.5" x2="18.7" y2="18.7"/>
+            <line x1="18.7" y1="5.3" x2="14.5" y2="9.5"/>
+            <line x1="9.5" y1="14.5" x2="5.3" y2="18.7"/>
+            <line x1="7.4" y1="3.4" x2="10.2" y2="8.6"/>
+            <line x1="13.8" y1="15.4" x2="16.6" y2="20.6"/>
+            <line x1="3.4" y1="16.6" x2="8.6" y2="13.8"/>
+            <line x1="15.4" y1="10.2" x2="20.6" y2="7.4"/>
+          </g>
+        </svg>`;
+      }
+      if (kind === 'gpt') {
+        return `<svg class="m-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="8.5"/>
+          <path d="M12 7v10M7.7 9.5l8.6 5M16.3 9.5l-8.6 5"/>
+        </svg>`;
+      }
+      return '';
+    }
 
     function tierRank(name) {
       const s = String(name || '').trim();
@@ -177,6 +230,8 @@
         .pill:hover, .pill[aria-expanded="true"] { background: var(--row-hover); }
         .pill:active { scale: 0.98; }
         .pill:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+        .pill .pill-icon { display: inline-flex; align-items: center; justify-content: center; margin-right: 6px; flex: none; }
+        .pill .pill-icon:empty { display: none; }
         .pill .label {
           font-size: 12.5px;
           font-weight: 600;
@@ -272,7 +327,10 @@
           outline-offset: 2px;
         }
         .row .k { font-size: 13.5px; font-weight: 600; color: var(--ink); letter-spacing: -0.01em; flex: 1; }
-        .row .v { font-size: 13px; color: var(--ink-2); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .row .v { font-size: 13px; color: var(--ink-2); max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+        .row .v-icon { display: inline-flex; align-items: center; flex: none; }
+        .row .v-icon:empty { display: none; }
+        .row .v-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .row .c { color: var(--ink-3); flex: none; }
         .menu-stagger .row { animation: row-in 260ms var(--ease-out) backwards; }
         .menu-stagger .row:nth-child(2) { animation-delay: 30ms; }
@@ -316,6 +374,9 @@
         }
         .model-opt:hover { background: var(--row-hover); }
         .model-opt[aria-selected="true"] { font-weight: 600; background: var(--row-hover); }
+        .model-opt .opt-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+        .model-opt .opt-icon { width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+        .model-opt .opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .model-opt .check { color: var(--blue); font-size: 12px; flex: none; }
         .model-opt .tiers-hint { font-size: 11px; color: var(--ink-2); font-weight: 400; }
 
@@ -451,6 +512,7 @@
       </style>
 
       <button class="pill" type="button" aria-haspopup="dialog" aria-expanded="false">
+        <span class="pill-icon" aria-hidden="true"></span>
         <span class="label"><span class="model-name">Gemini</span><span class="tier">Medium</span></span>
         <svg class="chev" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
           <path d="M2.5 4.25 6 7.75l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -460,7 +522,7 @@
       <div class="popover" role="dialog" aria-label="Model settings">
         <div class="view view-menu">
           <button class="row" type="button" data-row="model">
-            <span class="k">Model</span><span class="v model-v">Gemini</span>
+            <span class="k">Model</span><span class="v"><span class="v-icon" aria-hidden="true"></span><span class="v-text model-v">Gemini</span></span>
             <svg class="c" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
               <path d="M4.25 2.5 7.75 6l-3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -540,8 +602,10 @@
 
       const $ = (s) => shadow.querySelector(s);
       const $pill = $('.pill');
+      const $pillIcon = $('.pill-icon');
       const $tier = $('.tier');
       const $modelName = $('.model-name');
+      const $modelVIcon = $('.v-icon');
       const $popover = $('.popover');
       const $menu = $('.view-menu');
       const $modelsView = $('.view-models');
@@ -1016,7 +1080,14 @@
           btn.setAttribute('role', 'option');
           btn.setAttribute('aria-selected', String(selected));
           const left = document.createElement('span');
-          left.textContent = g.baseName;
+          left.className = 'opt-left';
+          const ico = document.createElement('span');
+          ico.className = 'opt-icon';
+          ico.innerHTML = modelIconSvg(g.baseName);
+          const nm = document.createElement('span');
+          nm.className = 'opt-name';
+          nm.textContent = g.baseName;
+          left.append(ico, nm);
           const right = document.createElement('span');
           right.className = selected ? 'check' : 'tiers-hint';
           right.textContent = selected ? '✓' : (g.variants.length > 1 ? `${g.variants.length} levels` : '');
@@ -1056,6 +1127,8 @@
         index = clampIndex(idx);
         $modelName.textContent = parsed.baseName;
         $modelV.textContent = parsed.baseName;
+        $pillIcon.innerHTML = modelIconSvg(parsed.baseName);
+        $modelVIcon.innerHTML = modelIconSvg(parsed.baseName);
         buildTicks();
         renderState({ animateTier: false });
         layoutSlider();
@@ -1222,6 +1295,8 @@
         next?.focus();
       });
 
+      $pillIcon.innerHTML = modelIconSvg($modelName.textContent);
+      $modelVIcon.innerHTML = modelIconSvg($modelName.textContent);
       buildTicks();
       renderState({ animateTier: false });
       reducedMotion.addEventListener?.('change', onMotionPrefChange);

@@ -388,7 +388,9 @@
     if(prefs.theme==='off'){newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;return;}
     if(newChatBtn?.isConnected&&/New\s+Conversation/i.test(newChatBtn.textContent||'')){newChatBtn.setAttribute('data-aw-new-chat','');return;}
     newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;
-    const sidebar=document.querySelector('[aria-label="Sidebar"], nav.bg-sidebar, .agy-inset-shell > div:first-child');
+    const root=shell||document.body;
+    if(!root)return;
+    const sidebar=root.querySelector('[aria-label="Sidebar"], nav.bg-sidebar')||root.querySelector('.agy-inset-shell')?.children?.[0];
     if(!sidebar)return;
     for(const el of sidebar.querySelectorAll('button, a, [role="button"]')){
       const txt=(el.textContent||'').replace(/\s+/g,' ').trim();

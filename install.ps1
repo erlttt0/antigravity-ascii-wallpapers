@@ -34,76 +34,119 @@ $Files = @(
   'version.json'
 )
 
-Write-Host ""
-Write-Host "ASCII Wallpapers for Antigravity" -ForegroundColor White
-Write-Host ""
-
-# 1. Check Node.js 18+
-$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
-if (-not $nodeCmd) {
-  Write-Host "Error: Node.js 18 or newer is required, but 'node' was not found." -ForegroundColor Red
-  Write-Host "Install via winget: winget install OpenJS.NodeJS.LTS" -ForegroundColor Yellow
-  Write-Host "Or download from:   https://nodejs.org" -ForegroundColor Yellow
-  exit 1
-}
-
-$nodeMajor = [int](& node -p "process.versions.node.split('.')[0]")
-if ($nodeMajor -lt 18) {
-  $nodeVer = & node -v
-  Write-Host "Error: Node.js 18+ is required (found $nodeVer). Please upgrade Node.js." -ForegroundColor Red
-  exit 1
-}
-
-# 2. Warn if Antigravity is currently running
-if ($Action -in @('install', 'uninstall', 'restore')) {
-  $running = Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue
-  if ($running) {
-    Write-Host "! Antigravity appears to be running." -ForegroundColor Yellow
-    Write-Host "! Close Antigravity completely (including the system tray icon) before modifying it." -ForegroundColor Yellow
-  }
-}
-
-# 3. Reuse local repo files if run from a clone, otherwise download to a temp folder
-$workDir = $null
-$tempDir = $null
-
-if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot 'manage-wallpapers.cjs')) -and (Test-Path (Join-Path $PSScriptRoot 'ascii-wallpapers.js'))) {
-  $workDir = $PSScriptRoot
-} else {
-  $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ascii-wallpapers-" + [System.Guid]::NewGuid().ToString('N'))
-  New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-  $workDir = $tempDir
-
-  Write-Host "==> Downloading ASCII Wallpapers ($Ref)..." -ForegroundColor Cyan
-  foreach ($file in $Files) {
-    $url = "$BaseUrl/$file"
-    $dest = Join-Path $workDir $file
-    Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing
-  }
-}
-
-try {
-  Write-Host "==> Running '$Action'..." -ForegroundColor Cyan
-  $scriptPath = Join-Path $workDir 'manage-wallpapers.cjs'
-  $nodeArgs = @($scriptPath, $Action)
-  if ($Path) {
-    $nodeArgs += $Path
+function Resolve-NodeExecutable {
+  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+  if ($nodeCmd -and $nodeCmd.Source) {
+    return $nodeCmd.Source
   }
 
-  & node @nodeArgs
-  $exitCode = $LASTEXITCODE
-  if ($exitCode -ne 0) {
-    exit $exitCode
+  $candidates = @()
+  if ($env:ProgramFiles) {
+    $candidates += (Join-Path $env:ProgramFiles 'nodejs\node.exe')
+  }
+  if (${env:ProgramFiles(x86)}) {
+    $candidates += (Join-Path ${env:ProgramFiles(x86)} 'nodejs\node.exe')
+  }
+  if ($env:LOCALAPPDATA) {
+    $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\nodejs\node.exe')
+  }
+  if ($env:NVM_SYMLINK) {
+    $candidates += (Join-Path $env:NVM_SYMLINK 'node.exe')
+  }
+  if ($env:USERPROFILE) {
+    $candidates += (Join-Path $env:USERPROFILE 'scoop\shims\node.exe')
   }
 
+  foreach ($candidate in $candidates) {
+    if ($candidate -and (Test-Path -LiteralPath $candidate)) {
+      return $candidate
+    }
+  }
+
+  return $null
+}
+
+function Invoke-WallpaperInstaller {
   Write-Host ""
-  if ($Action -eq 'install') {
-    Write-Host "Done! Reopen Antigravity and click Themes (or press Ctrl+Alt+W)." -ForegroundColor Green
-  } elseif ($Action -in @('uninstall', 'restore')) {
-    Write-Host "Done! Reopen Antigravity to use the original stock look." -ForegroundColor Green
+  Write-Host "ASCII Wallpapers for Antigravity" -ForegroundColor White
+  Write-Host ""
+
+  # 1. Check Node.js 18+
+  $nodeExe = Resolve-NodeExecutable
+  if (-not $nodeExe) {
+    Write-Host "Error: Node.js 18 or newer is required, but 'node' was not found." -ForegroundColor Red
+    Write-Host "Install via winget: winget install OpenJS.NodeJS.LTS" -ForegroundColor Yellow
+    Write-Host "Or download from:   https://nodejs.org" -ForegroundColor Yellow
+    return 1
   }
-} finally {
-  if ($tempDir -and (Test-Path $tempDir)) {
-    Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+
+  $nodeMajor = [int](& $nodeExe -p "process.versions.node.split('.')[0]")
+  if ($nodeMajor -lt 18) {
+    $nodeVer = & $nodeExe -v
+    Write-Host "Error: Node.js 18+ is required (found $nodeVer). Please upgrade Node.js." -ForegroundColor Red
+    return 1
+  }
+
+  # 2. Block if Antigravity is currently running
+  if ($Action -in @('install', 'uninstall', 'restore')) {
+    $running = Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue
+    if ($running) {
+      Write-Host "Error: Cannot $Action while Antigravity is running." -ForegroundColor Red
+      Write-Host "Close Antigravity completely (including the system tray icon) and try again." -ForegroundColor Yellow
+      return 1
+    }
+  }
+
+  # 3. Reuse local repo files if run from a clone, otherwise download to a temp folder
+  $workDir = $null
+  $tempDir = $null
+
+  if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot 'manage-wallpapers.cjs')) -and (Test-Path (Join-Path $PSScriptRoot 'ascii-wallpapers.js'))) {
+    $workDir = $PSScriptRoot
+  } else {
+    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ascii-wallpapers-" + [System.Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+    $workDir = $tempDir
+
+    Write-Host "==> Downloading ASCII Wallpapers ($Ref)..." -ForegroundColor Cyan
+    foreach ($file in $Files) {
+      $url = "$BaseUrl/$file"
+      $dest = Join-Path $workDir $file
+      Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing
+    }
+  }
+
+  try {
+    Write-Host "==> Running '$Action'..." -ForegroundColor Cyan
+    $scriptPath = Join-Path $workDir 'manage-wallpapers.cjs'
+    $nodeArgs = @($scriptPath, $Action)
+    if ($Path) {
+      $nodeArgs += $Path
+    }
+
+    & $nodeExe @nodeArgs
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+      return $exitCode
+    }
+
+    Write-Host ""
+    if ($Action -eq 'install') {
+      Write-Host "Done! Reopen Antigravity and click Themes (or press Ctrl+Alt+W)." -ForegroundColor Green
+    } elseif ($Action -in @('uninstall', 'restore')) {
+      Write-Host "Done! Reopen Antigravity to use the original stock look." -ForegroundColor Green
+    }
+
+    return 0
+  } finally {
+    if ($tempDir -and (Test-Path $tempDir)) {
+      Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
   }
 }
+
+$installerExitCode = Invoke-WallpaperInstaller
+if ($PSCommandPath) {
+  exit $installerExitCode
+}
+$global:LASTEXITCODE = $installerExitCode

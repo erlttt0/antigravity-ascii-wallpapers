@@ -1606,7 +1606,8 @@
     let bridgeStyle = null;
     let knownConfigs = [];
     let syncRaf = 0;
-    let transitionTimer = 0;
+    let settleTimer1 = 0;
+    let settleTimer2 = 0;
     let mutTimer = 0;
     let mutObserver = null;
     let btnObserver = null;
@@ -2135,7 +2136,11 @@
         } catch {}
         resizeObserver?.disconnect();
         if (typeof ResizeObserver !== 'undefined') {
-          resizeObserver = new ResizeObserver(() => scheduleSync());
+          resizeObserver = new ResizeObserver((entries) => {
+            const layoutShifted = entries?.some(e => e.target !== nativeBtn && e.target !== card);
+            if (layoutShifted) scheduleSettleSync();
+            else scheduleSync();
+          });
           resizeObserver.observe(nativeBtn);
           const card = nativeBtn.closest?.('.surface-composer-card') || nativeBtn.closest?.('.surface-composer');
           if (card) resizeObserver.observe(card);
@@ -2143,6 +2148,7 @@
           if (sheetEl) resizeObserver.observe(sheetEl);
           const insetEl = nativeBtn.closest?.('.agy-inset-shell') || document.querySelector('.agy-inset-shell');
           if (insetEl) {
+            resizeObserver.observe(insetEl);
             for (const ch of insetEl.children || []) resizeObserver.observe(ch);
           }
         }
@@ -2184,6 +2190,14 @@
       syncQuotaCircle(r);
     }
 
+    function scheduleSettleSync() {
+      scheduleSync();
+      clearTimeout(settleTimer1);
+      clearTimeout(settleTimer2);
+      settleTimer1 = setTimeout(() => { settleTimer1 = 0; scheduleSync(); }, 160);
+      settleTimer2 = setTimeout(() => { settleTimer2 = 0; scheduleSync(); }, 340);
+    }
+
     function scheduleSync() {
       if (syncRaf || !alive) return;
       syncRaf = requestAnimationFrame(() => {
@@ -2221,29 +2235,34 @@
     }
 
     const onLayoutTransition = (e) => {
-      if (!/^(width|margin-left|transform|flex-basis)$/.test(e.propertyName || '')) return;
+      if (!/^(width|margin-left|margin-right|transform|flex-basis|grid-template-columns)$/.test(e.propertyName || '')) return;
       const t = e.target;
       if (!t || t.nodeType !== 1) return;
-      if (t.matches?.('[aria-label="Sidebar"], nav.bg-sidebar, [data-side-panel-body]') || t.parentNode?.classList?.contains?.('agy-inset-shell')) {
-        scheduleSync();
-        clearTimeout(transitionTimer);
-        transitionTimer = setTimeout(() => { transitionTimer = 0; scheduleSync(); }, 220);
+      if (t.matches?.('[aria-label="Sidebar"], nav.bg-sidebar, [data-side-panel-body], .agy-sheet, .agy-inset-shell') || t.parentNode?.classList?.contains?.('agy-inset-shell')) {
+        scheduleSettleSync();
       }
+    };
+
+    const onHeaderClick = (e) => {
+      if (e.target?.closest?.('.agy-shell > .shrink-0, [data-aw-topbar]')) scheduleSettleSync();
     };
 
     function dispose() {
       alive = false;
       cancelAnimationFrame(syncRaf);
       syncRaf = 0;
-      clearTimeout(transitionTimer);
-      transitionTimer = 0;
+      clearTimeout(settleTimer1);
+      settleTimer1 = 0;
+      clearTimeout(settleTimer2);
+      settleTimer2 = 0;
       clearTimeout(mutTimer);
       mutTimer = 0;
       mutObserver?.disconnect();
       btnObserver?.disconnect();
       resizeObserver?.disconnect();
-      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('resize', scheduleSettleSync);
       document.removeEventListener('transitionend', onLayoutTransition, true);
+      document.removeEventListener('click', onHeaderClick, true);
       releaseNativeBtn();
       document.documentElement?.removeAttribute?.('data-aw-silent-menu');
       widget?.destroy();
@@ -2264,8 +2283,9 @@
         if (!mutTimer) mutTimer = setTimeout(() => { mutTimer = 0; scheduleSync(); }, 180);
       });
       mutObserver.observe(document.getElementById('root') || document.body, { childList: true, subtree: true });
-      window.addEventListener('resize', scheduleSync);
+      window.addEventListener('resize', scheduleSettleSync);
       document.addEventListener('transitionend', onLayoutTransition, true);
+      document.addEventListener('click', onHeaderClick, true);
       scheduleSync();
     }
 

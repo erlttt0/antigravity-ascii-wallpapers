@@ -1,4 +1,4 @@
 {
-  "version": "1.2.5",
-  "notes": "Fix New Conversation button matching in 2.38.0 sidebar"
+  "version": "1.2.6",
+  "notes": "Keep model selector and quota ring aligned when toggling the right side panel"
 }

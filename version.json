@@ -1,4 +1,4 @@
 {
-  "version": "1.2.7",
-  "notes": "Fix black background on top-right sidebar toggle button"
+  "version": "1.2.8",
+  "notes": "Performance: throttle and scope sidebar/header button detection to remove lag"
 }

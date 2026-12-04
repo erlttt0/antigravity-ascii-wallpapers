@@ -70,7 +70,7 @@
   let prefs={theme:'clouds',intensity:100,paused:reduced.matches,reactive:true,recolor:true,glyphs:'ascii',scale:'normal',quota:true,modelSlider:true,autoUpdate:true};
   let alive=true,suspended=false,open=false,shell,sheet,canvas,ctx,host,shadow,style,observer,resizeObserver;
   let sceneWidth=0,sceneHeight=0,calmBox=null;
-  let raf=0,last=0,time=0,layoutTimer=0,resizeRaf=0,previewRaf=0,saveQueue=Promise.resolve(),lastPreview=-1,triggerAnchor=null,outerTopBar=null,newChatBtn=null,rightToggleBtn=null,rightToggleWrap=null,canvasFull=false,needsModeSync=false;
+  let raf=0,last=0,time=0,layoutTimer=0,resizeRaf=0,previewRaf=0,saveQueue=Promise.resolve(),lastPreview=-1,triggerAnchor=null,outerTopBar=null,newChatBtn=null,rightToggleBtn=null,rightToggleWrap=null,newChatScanAt=-1e9,rightToggleScanAt=-1e9,canvasFull=false,needsModeSync=false;
   const cleanups=[],modeNodes=new Map(),taggedTopBars=new Set(),taggedTopInners=new Set(),taggedWraps=new Set();
   let originalChrome,originalChromeCaptured=false;
   // Agent activity: energy eases toward 1 while agents run; pulse is a one-shot ripple when one finishes.
@@ -386,43 +386,60 @@
     rightToggleWrap?.removeAttribute?.('data-aw-right-toggle-wrap');rightToggleWrap=null;
     taggedTopBars.clear();taggedTopInners.clear();taggedWraps.clear();
   }
+  const tagOnce=(el,attr)=>{if(el&&!el.hasAttribute?.(attr))el.setAttribute(attr,'');};
   function syncRightToggleBtn(){
     if(prefs.theme==='off'){rightToggleBtn?.removeAttribute?.('data-aw-right-toggle');rightToggleBtn=null;rightToggleWrap?.removeAttribute?.('data-aw-right-toggle-wrap');rightToggleWrap=null;return;}
     if(rightToggleBtn?.isConnected){
-      rightToggleBtn.setAttribute('data-aw-right-toggle','');
-      if(rightToggleWrap?.isConnected)rightToggleWrap.setAttribute('data-aw-right-toggle-wrap','');
+      tagOnce(rightToggleBtn,'data-aw-right-toggle');
+      if(rightToggleWrap?.isConnected)tagOnce(rightToggleWrap,'data-aw-right-toggle-wrap');
       return;
     }
-    const root=shell||document.body,vw=window.innerWidth||1200;
-    if(!root)return;
-    let hit=null;
-    for(const el of root.querySelectorAll('button, [role="button"]')){
-      if(el===triggerAnchor||el===newChatBtn)continue;
-      const r=el.getBoundingClientRect?.();
-      if(!r||r.width<16||r.width>52||r.height<16||r.height>52)continue;
-      if(r.top>=20&&r.top<=76&&r.right>=vw-28){if(!hit||r.right>hit.r.right)hit={el,r};}
-    }
-    rightToggleBtn?.removeAttribute?.('data-aw-right-toggle');
+    // Throttled and point-based: never walks every button in the app while content streams.
+    const now=performance.now();
+    if(now-rightToggleScanAt<1500)return;
+    rightToggleScanAt=now;
     rightToggleWrap?.removeAttribute?.('data-aw-right-toggle-wrap');
-    rightToggleBtn=hit?.el||null;rightToggleWrap=null;
-    if(rightToggleBtn){
-      rightToggleBtn.setAttribute('data-aw-right-toggle','');
-      const p=rightToggleBtn.parentElement,pr=p?.getBoundingClientRect?.();
-      if(p&&pr&&pr.width<=110&&pr.height<=60&&pr.right>=vw-20){rightToggleWrap=p;p.setAttribute('data-aw-right-toggle-wrap','');}
+    rightToggleBtn=null;rightToggleWrap=null;
+    const vw=window.innerWidth||1200;
+    let hit=null;
+    if(typeof document.elementsFromPoint==='function'){
+      for(let y=24;y<=72&&!hit;y+=8){
+        for(const el of document.elementsFromPoint(vw-18,y)||[]){
+          if(el.closest?.('#agy-ascii-controls'))continue;
+          const b=el.closest?.('button, [role="button"]');
+          if(!b||b===triggerAnchor||b===newChatBtn)continue;
+          const r=b.getBoundingClientRect();
+          if(r.width>=16&&r.width<=52&&r.height>=16&&r.height<=52&&r.top>=20){hit=b;break;}
+        }
+      }
+    }else{
+      const bar=document.querySelector('.agy-shell > .shrink-0');
+      for(const el of bar?.querySelectorAll('button, [role="button"]')||[]){
+        if(el===triggerAnchor||el===newChatBtn)continue;
+        const r=el.getBoundingClientRect?.();
+        if(r&&r.width>=16&&r.width<=52&&r.height>=16&&r.height<=52&&r.right>=vw-28){hit=el;break;}
+      }
     }
+    if(!hit)return;
+    rightToggleBtn=hit;tagOnce(hit,'data-aw-right-toggle');
+    const p=hit.parentElement,pr=p?.getBoundingClientRect?.();
+    if(p&&pr&&pr.width<=110&&pr.height<=60&&pr.right>=vw-20){rightToggleWrap=p;tagOnce(p,'data-aw-right-toggle-wrap');}
   }
   function syncNewChatBtn(){
     if(prefs.theme==='off'){newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;return;}
-    if(newChatBtn?.isConnected&&/New\s+Conversation/i.test(newChatBtn.textContent||'')){newChatBtn.setAttribute('data-aw-new-chat','');return;}
-    newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;
-    const root=shell||document.body;
+    if(newChatBtn?.isConnected){tagOnce(newChatBtn,'data-aw-new-chat');return;}
+    const now=performance.now();
+    if(now-newChatScanAt<1500)return;
+    newChatScanAt=now;
+    newChatBtn=null;
+    const root=document.querySelector('[aria-label="Sidebar"], nav.bg-sidebar')||document.querySelector('.agy-inset-shell')?.firstElementChild||shell;
     if(!root)return;
     for(const el of root.querySelectorAll('button, a, [role="button"]')){
-      const txt=(el.textContent||'').replace(/\s+/g,' ').trim();
-      if(!/New\s+Conversation/i.test(txt)||txt.length>=40)continue;
+      const txt=el.textContent||'';
+      if(txt.length>=60||!/New\s+Conversation/i.test(txt))continue;
       const r=el.getBoundingClientRect?.();
       if(r&&r.left>360)continue;
-      newChatBtn=el;el.setAttribute('data-aw-new-chat','');return;
+      newChatBtn=el;tagOnce(el,'data-aw-new-chat');return;
     }
   }
   function syncTopBar(target,bounds){

@@ -1,4 +1,4 @@
 {
-  "version": "1.2.8",
-  "notes": "Performance: throttle and scope sidebar/header button detection to remove lag"
+  "version": "1.2.2",
+  "notes": "Antigravity 2.38.0 fixes, original model icons, and performance improvements"
 }

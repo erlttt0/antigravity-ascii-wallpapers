@@ -1,4 +1,4 @@
 {
-  "version": "1.2.6",
-  "notes": "Keep model selector and quota ring aligned when toggling the right side panel"
+  "version": "1.2.7",
+  "notes": "Fix black background on top-right sidebar toggle button"
 }

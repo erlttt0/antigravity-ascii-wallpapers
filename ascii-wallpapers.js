@@ -70,7 +70,7 @@
   let prefs={theme:'clouds',intensity:100,paused:reduced.matches,reactive:true,recolor:true,glyphs:'ascii',scale:'normal',quota:true,modelSlider:true,autoUpdate:true};
   let alive=true,suspended=false,open=false,shell,sheet,canvas,ctx,host,shadow,style,observer,resizeObserver;
   let sceneWidth=0,sceneHeight=0,calmBox=null;
-  let raf=0,last=0,time=0,layoutTimer=0,resizeRaf=0,previewRaf=0,saveQueue=Promise.resolve(),lastPreview=-1,triggerAnchor=null,outerTopBar=null,newChatBtn=null,canvasFull=false,needsModeSync=false;
+  let raf=0,last=0,time=0,layoutTimer=0,resizeRaf=0,previewRaf=0,saveQueue=Promise.resolve(),lastPreview=-1,triggerAnchor=null,outerTopBar=null,newChatBtn=null,rightToggleBtn=null,rightToggleWrap=null,canvasFull=false,needsModeSync=false;
   const cleanups=[],modeNodes=new Map(),taggedTopBars=new Set(),taggedTopInners=new Set(),taggedWraps=new Set();
   let originalChrome,originalChromeCaptured=false;
   // Agent activity: energy eases toward 1 while agents run; pulse is a one-shot ripple when one finishes.
@@ -382,7 +382,34 @@
     for(const e of taggedTopInners)e?.removeAttribute?.('data-aw-topbar-inner');
     for(const e of taggedWraps)e?.removeAttribute?.('data-aw-shell-wrap');
     newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;
+    rightToggleBtn?.removeAttribute?.('data-aw-right-toggle');rightToggleBtn=null;
+    rightToggleWrap?.removeAttribute?.('data-aw-right-toggle-wrap');rightToggleWrap=null;
     taggedTopBars.clear();taggedTopInners.clear();taggedWraps.clear();
+  }
+  function syncRightToggleBtn(){
+    if(prefs.theme==='off'){rightToggleBtn?.removeAttribute?.('data-aw-right-toggle');rightToggleBtn=null;rightToggleWrap?.removeAttribute?.('data-aw-right-toggle-wrap');rightToggleWrap=null;return;}
+    if(rightToggleBtn?.isConnected){
+      rightToggleBtn.setAttribute('data-aw-right-toggle','');
+      if(rightToggleWrap?.isConnected)rightToggleWrap.setAttribute('data-aw-right-toggle-wrap','');
+      return;
+    }
+    const root=shell||document.body,vw=window.innerWidth||1200;
+    if(!root)return;
+    let hit=null;
+    for(const el of root.querySelectorAll('button, [role="button"]')){
+      if(el===triggerAnchor||el===newChatBtn)continue;
+      const r=el.getBoundingClientRect?.();
+      if(!r||r.width<16||r.width>52||r.height<16||r.height>52)continue;
+      if(r.top>=20&&r.top<=76&&r.right>=vw-28){if(!hit||r.right>hit.r.right)hit={el,r};}
+    }
+    rightToggleBtn?.removeAttribute?.('data-aw-right-toggle');
+    rightToggleWrap?.removeAttribute?.('data-aw-right-toggle-wrap');
+    rightToggleBtn=hit?.el||null;rightToggleWrap=null;
+    if(rightToggleBtn){
+      rightToggleBtn.setAttribute('data-aw-right-toggle','');
+      const p=rightToggleBtn.parentElement,pr=p?.getBoundingClientRect?.();
+      if(p&&pr&&pr.width<=110&&pr.height<=60&&pr.right>=vw-20){rightToggleWrap=p;p.setAttribute('data-aw-right-toggle-wrap','');}
+    }
   }
   function syncNewChatBtn(){
     if(prefs.theme==='off'){newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;return;}
@@ -484,7 +511,7 @@
   function syncLayout(skipRender=false){
     const target=shell||sheet;
     let bounds=null,outerTop=null;
-    if(target&&target.isConnected){bounds=target.getBoundingClientRect();outerTop=syncTopBar(target,bounds);syncNewChatBtn();}
+    if(target&&target.isConnected){bounds=target.getBoundingClientRect();outerTop=syncTopBar(target,bounds);syncNewChatBtn();syncRightToggleBtn();}
     positionTrigger();
     if(!host||!bounds)return;
     const sheetEl=document.querySelector('.agy-sheet')||target;
@@ -555,6 +582,9 @@
       body[data-aw-theme] [data-aw-topbar] button:not(:hover),body[data-aw-theme] [data-aw-topbar] [role="button"]:not(:hover){background:transparent!important;background-color:transparent!important;background-image:none!important}
       body[data-aw-theme] [data-aw-new-chat]{background:none!important;background-color:color-mix(in srgb,${t.card} 68%,transparent)!important;border-color:color-mix(in srgb,${t.border} 55%,transparent)!important;color:${t.fg}!important}
       body[data-aw-theme] [data-aw-new-chat]:hover{background:none!important;background-color:color-mix(in srgb,${t.accent} 20%,${t.card})!important;border-color:color-mix(in srgb,${t.accent} 45%,${t.border})!important}
+      body[data-aw-theme] [data-aw-right-toggle-wrap]{background:none!important;background-color:transparent!important;background-image:none!important;border-color:transparent!important}
+      body[data-aw-theme] [data-aw-right-toggle]:not(:hover){background:none!important;background-color:transparent!important;background-image:none!important;border-color:transparent!important}
+      body[data-aw-theme] [data-aw-right-toggle]:hover{background-color:color-mix(in srgb,${t.fg} 12%,transparent)!important}
     `;
     if(off){clearChromeTags();delete document.body.dataset.awTheme;delete document.body.dataset.awMode;style.textContent='';host.style.colorScheme=hostIsLight()?'light':'dark';}
     else if(!full){

@@ -25,55 +25,41 @@
     const MODEL_NAME_RE = /\b(gemini|claude|gpt|opus|sonnet|haiku|flash|pro|argon|o[134](?:\b|-)|deepseek|llama|qwen|orchestrator)\b/i;
     const TIER_SUFFIX_RE = /(?:\s*\((Light|Minimal|Low|Fast|Medium|Balanced|High|Thinking|Extra\s+High|XHigh|Very\s+High|Ultra|Max)\)|\s+(Light|Minimal|Low|Fast|Medium|Balanced|High|Thinking|Extra\s+High|XHigh|Very\s+High|Ultra|Max))$/i;
 
-    let iconUid = 0;
-    function modelIconKind(name) {
-      const s = String(name || '').toLowerCase();
-      if (/\borchestrator\b/.test(s)) return 'none';
-      if (/\b(gemini|neon|carbon|hydrogen|flash|argon)\b/.test(s)) return 'gemini';
-      if (/\b(claude|opus|sonnet|haiku)\b/.test(s)) return 'claude';
-      if (/\b(gpt|o[134](?:\b|-))\b/.test(s)) return 'gpt';
-      return 'none';
+    // Cloned directly from Antigravity's own native model menu / composer button DOM (never hand-drawn).
+    const nativeIcons = new Map();
+
+    function extractNativeIconMarkup(el) {
+      if (!el?.querySelectorAll) return '';
+      const imgs = el.querySelectorAll('img');
+      if (imgs.length) {
+        const clone = imgs[0].cloneNode(true);
+        clone.removeAttribute?.('class');
+        clone.style && Object.assign(clone.style, { width: '14px', height: '14px', display: 'block', objectFit: 'contain' });
+        return clone.outerHTML || '';
+      }
+      const svgs = [...el.querySelectorAll('svg')];
+      // First SVG on the left of a model row/button is the model brand icon (skip trailing chevrons/info icons).
+      for (const svg of svgs) {
+        const w = Number(svg.getAttribute?.('width') || 0);
+        const cls = String(svg.getAttribute?.('class') || '');
+        if (/chevron|info|check|arrow/i.test(cls)) continue;
+        if (svgs.length > 1 && svg === svgs[svgs.length - 1]) continue;
+        if (w > 24) continue;
+        const clone = svg.cloneNode(true);
+        clone.setAttribute?.('width', '14');
+        clone.setAttribute?.('height', '14');
+        clone.removeAttribute?.('class');
+        return clone.outerHTML || '';
+      }
+      return '';
     }
 
     function modelIconSvg(name) {
-      const kind = modelIconKind(name);
-      if (kind === 'gemini') {
-        const id = `agy-gem-${++iconUid}`;
-        return `<svg class="m-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="${id}a" x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#EA4335"/>
-              <stop offset="35%" stop-color="#FBBC04"/>
-              <stop offset="68%" stop-color="#34A853"/>
-              <stop offset="100%" stop-color="#4285F4"/>
-            </linearGradient>
-          </defs>
-          <path d="M12 1.5C12.7 7.6 16.4 11.3 22.5 12C16.4 12.7 12.7 16.4 12 22.5C11.3 16.4 7.6 12.7 1.5 12C7.6 11.3 11.3 7.6 12 1.5Z" fill="url(#${id}a)"/>
-        </svg>`;
-      }
-      if (kind === 'claude') {
-        return `<svg class="m-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <g stroke="#D97757" stroke-width="2" stroke-linecap="round">
-            <line x1="12" y1="2.5" x2="12" y2="8.5"/>
-            <line x1="12" y1="15.5" x2="12" y2="21.5"/>
-            <line x1="2.5" y1="12" x2="8.5" y2="12"/>
-            <line x1="15.5" y1="12" x2="21.5" y2="12"/>
-            <line x1="5.3" y1="5.3" x2="9.5" y2="9.5"/>
-            <line x1="14.5" y1="14.5" x2="18.7" y2="18.7"/>
-            <line x1="18.7" y1="5.3" x2="14.5" y2="9.5"/>
-            <line x1="9.5" y1="14.5" x2="5.3" y2="18.7"/>
-            <line x1="7.4" y1="3.4" x2="10.2" y2="8.6"/>
-            <line x1="13.8" y1="15.4" x2="16.6" y2="20.6"/>
-            <line x1="3.4" y1="16.6" x2="8.6" y2="13.8"/>
-            <line x1="15.4" y1="10.2" x2="20.6" y2="7.4"/>
-          </g>
-        </svg>`;
-      }
-      if (kind === 'gpt') {
-        return `<svg class="m-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="8.5"/>
-          <path d="M12 7v10M7.7 9.5l8.6 5M16.3 9.5l-8.6 5"/>
-        </svg>`;
+      const key = String(name || '').trim().toLowerCase();
+      if (!key) return '';
+      if (nativeIcons.has(key)) return nativeIcons.get(key);
+      for (const [k, v] of nativeIcons) {
+        if (key.includes(k) || k.includes(key)) return v;
       }
       return '';
     }
@@ -1310,7 +1296,13 @@
         trackObserver.observe($track);
       }
 
-      return { host, shadow, setCatalog, syncActiveLabel, setThemeMode, setThemePalette, setFontFamily, close, destroy };
+      function refreshIcons() {
+        $pillIcon.innerHTML = modelIconSvg($modelName.textContent);
+        $modelVIcon.innerHTML = modelIconSvg($modelName.textContent);
+        renderModelsList();
+      }
+
+      return { host, shadow, setCatalog, syncActiveLabel, refreshIcons, setThemeMode, setThemePalette, setFontFamily, close, destroy };
     }
 
     /* ======================= Composer Quota Circle Viewer ======================= */
@@ -1692,7 +1684,7 @@
         display: 'none'
       });
       widget = createModelSelector({
-        onBeforeOpen: () => { if (!knownConfigs.length) probeNativeMenu(); },
+        onBeforeOpen: () => { if (!knownConfigs.length || nativeIcons.size === 0) probeNativeMenu(); },
         onOpenNative: () => { widget.close(); openNativeMenuVisible(); },
         onChange: (detail) => { if (detail?.rawLabel) applyNativeSelection(detail.rawLabel); }
       });
@@ -1945,6 +1937,23 @@
         || null;
     }
 
+    function captureIconsFromMenuItems(items) {
+      let updated = false;
+      for (const item of items || []) {
+        if (!MODEL_NAME_RE.test(item.text)) continue;
+        const iconHtml = extractNativeIconMarkup(item.el);
+        if (!iconHtml) continue;
+        // Strip trailing badges like "Medium New", "High New", etc. to get the base model name
+        const cleaned = item.text.replace(/\b(New|Beta|Default|Light|Minimal|Low|Fast|Medium|Balanced|High|Thinking|Extra\s+High|XHigh|Very\s+High|Ultra|Max)\b/gi, '').replace(/\s+/g, ' ').trim();
+        const key = (parseModelLabel(cleaned).baseName || cleaned).toLowerCase();
+        if (key && nativeIcons.get(key) !== iconHtml) {
+          nativeIcons.set(key, iconHtml);
+          updated = true;
+        }
+      }
+      if (updated) widget?.refreshIcons?.();
+    }
+
     function probeNativeMenu() {
       if (applyingNative || !nativeBtn?.isConnected) return;
       applyingNative = true;
@@ -1952,8 +1961,10 @@
       document.documentElement.setAttribute('data-aw-silent-menu', '1');
       openNativeTrigger(nativeBtn, before, () => {
         try {
-          const items = findOpenMenuItems(before).filter(x => MODEL_NAME_RE.test(x.text));
-          if (items.length) {
+          const allItems = findOpenMenuItems(before);
+          captureIconsFromMenuItems(allItems);
+          const items = allItems.filter(x => MODEL_NAME_RE.test(x.text));
+          if (!knownConfigs.length && items.length) {
             knownConfigs = items.map(x => ({ label: x.text }));
             widget?.setCatalog(groupModelConfigs(knownConfigs), lastNativeText);
           }
@@ -2051,6 +2062,7 @@
           attempts++;
           const items = findOpenMenuItems(before);
           if (items.length > 0) {
+            captureIconsFromMenuItems(items);
             if (wanted.tierLabel) {
               // 1. Check if a non-submenu flat item matches exact "Model (Tier)" (not a submenu trigger row!)
               const nonSubItems = items.filter(x => x.el.getAttribute?.('aria-haspopup') !== 'menu' && x.el.getAttribute?.('aria-expanded') === null);
@@ -2164,6 +2176,9 @@
       const txt = (nativeBtn.textContent || '').replace(/\s+/g, ' ').trim();
       if (txt && txt !== lastNativeText && performance.now() >= suppressSyncUntil) {
         lastNativeText = txt;
+        const btnIcon = extractNativeIconMarkup(nativeBtn);
+        const baseKey = parseModelLabel(txt).baseName.toLowerCase();
+        if (btnIcon && baseKey && nativeIcons.get(baseKey) !== btnIcon) nativeIcons.set(baseKey, btnIcon);
         widget.syncActiveLabel(txt);
       }
       syncQuotaCircle(r);

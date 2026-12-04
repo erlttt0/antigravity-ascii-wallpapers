@@ -1804,7 +1804,7 @@ async function runTrack2AsyncTests() {
     assert(sliderSource.includes('--slider-font') && sliderSource.includes('setFontFamily'), 'model-slider.js must inherit Antigravity default font via --slider-font');
     assert(sliderSource.includes('__agyAsciiReact'), 'model-slider.js must trigger background reaction on Ultra / max effort');
     assert(sliderSource.includes('createQuotaCircle') && sliderSource.includes('findComposerModeButton') && typeof fakeWin.__agyModelSlider.setQuota === 'function', 'model-slider.js must provide composer quota usage circle viewer');
-    assert(sliderSource.includes('modelIconSvg') && sliderSource.includes('#D97757') && sliderSource.includes('#4285F4'), 'model-slider.js must render Gemini and Claude brand icons');
+    assert(sliderSource.includes('extractNativeIconMarkup') && sliderSource.includes('captureIconsFromMenuItems'), 'model-slider.js must clone original Antigravity model icons from the native DOM');
     assert(sliderSource.includes('.agy-inset-shell') && sliderSource.includes('onLayoutTransition'), 'model-slider.js must track sidebar/panel layout shifts');
 
     // Background reaction hook must drive pulse + energy surge in drawAsciiScene

@@ -1,4 +1,4 @@
 {
-  "version": "1.2.2",
-  "notes": "Antigravity 2.38.0 sidebar/header theme fixes and Gemini/Claude model icons in slider"
+  "version": "1.2.3",
+  "notes": "Fix static button backgrounds regression and clone original Antigravity model icons"
 }

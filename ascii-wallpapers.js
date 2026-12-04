@@ -70,7 +70,7 @@
   let prefs={theme:'clouds',intensity:100,paused:reduced.matches,reactive:true,recolor:true,glyphs:'ascii',scale:'normal',quota:true,modelSlider:true,autoUpdate:true};
   let alive=true,suspended=false,open=false,shell,sheet,canvas,ctx,host,shadow,style,observer,resizeObserver;
   let sceneWidth=0,sceneHeight=0,calmBox=null;
-  let raf=0,last=0,time=0,layoutTimer=0,resizeRaf=0,previewRaf=0,saveQueue=Promise.resolve(),lastPreview=-1,triggerAnchor=null,outerTopBar=null,canvasFull=false,needsModeSync=false;
+  let raf=0,last=0,time=0,layoutTimer=0,resizeRaf=0,previewRaf=0,saveQueue=Promise.resolve(),lastPreview=-1,triggerAnchor=null,outerTopBar=null,newChatBtn=null,canvasFull=false,needsModeSync=false;
   const cleanups=[],modeNodes=new Map(),taggedTopBars=new Set(),taggedTopInners=new Set(),taggedWraps=new Set();
   let originalChrome,originalChromeCaptured=false;
   // Agent activity: energy eases toward 1 while agents run; pulse is a one-shot ripple when one finishes.
@@ -381,7 +381,19 @@
     for(const e of taggedTopBars){e?.removeAttribute?.('data-aw-topbar');e?.removeAttribute?.('data-aw-fixed');}
     for(const e of taggedTopInners)e?.removeAttribute?.('data-aw-topbar-inner');
     for(const e of taggedWraps)e?.removeAttribute?.('data-aw-shell-wrap');
+    newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;
     taggedTopBars.clear();taggedTopInners.clear();taggedWraps.clear();
+  }
+  function syncNewChatBtn(){
+    if(prefs.theme==='off'){newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;return;}
+    if(newChatBtn?.isConnected&&/New\s+Conversation/i.test(newChatBtn.textContent||'')){newChatBtn.setAttribute('data-aw-new-chat','');return;}
+    newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;
+    const sidebar=document.querySelector('[aria-label="Sidebar"], nav.bg-sidebar, .agy-inset-shell > div:first-child');
+    if(!sidebar)return;
+    for(const el of sidebar.querySelectorAll('button, a, [role="button"]')){
+      const txt=(el.textContent||'').replace(/\s+/g,' ').trim();
+      if(/^New\s+Conversation\b/i.test(txt)&&txt.length<40){newChatBtn=el;el.setAttribute('data-aw-new-chat','');return;}
+    }
   }
   function syncTopBar(target,bounds){
     if(!target||!target.isConnected){clearChromeTags();outerTopBar=null;return null;}
@@ -469,7 +481,7 @@
   function syncLayout(skipRender=false){
     const target=shell||sheet;
     let bounds=null,outerTop=null;
-    if(target&&target.isConnected){bounds=target.getBoundingClientRect();outerTop=syncTopBar(target,bounds);}
+    if(target&&target.isConnected){bounds=target.getBoundingClientRect();outerTop=syncTopBar(target,bounds);syncNewChatBtn();}
     positionTrigger();
     if(!host||!bounds)return;
     const sheetEl=document.querySelector('.agy-sheet')||target;
@@ -538,6 +550,8 @@
       body[data-aw-theme] [data-aw-topbar-inner]{background:none!important;background-color:transparent!important;background-image:none!important;border-bottom:0!important;border-color:transparent!important;color:${t.fg}!important}
       body[data-aw-theme] [data-aw-topbar] button,body[data-aw-theme] [data-aw-topbar] [role="button"]{color:${t.fg}!important}
       body[data-aw-theme] [data-aw-topbar] button:not(:hover),body[data-aw-theme] [data-aw-topbar] [role="button"]:not(:hover){background:transparent!important;background-color:transparent!important;background-image:none!important}
+      body[data-aw-theme] [data-aw-new-chat]{background-color:color-mix(in srgb,${t.card} 65%,transparent)!important;border-color:color-mix(in srgb,${t.border} 55%,transparent)!important;color:${t.fg}!important}
+      body[data-aw-theme] [data-aw-new-chat]:hover{background-color:color-mix(in srgb,${t.accent} 18%,${t.card})!important;border-color:color-mix(in srgb,${t.accent} 40%,${t.border})!important}
     `;
     if(off){clearChromeTags();delete document.body.dataset.awTheme;delete document.body.dataset.awMode;style.textContent='';host.style.colorScheme=hostIsLight()?'light':'dark';}
     else if(!full){

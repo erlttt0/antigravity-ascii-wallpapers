@@ -390,11 +390,12 @@
     newChatBtn?.removeAttribute?.('data-aw-new-chat');newChatBtn=null;
     const root=shell||document.body;
     if(!root)return;
-    const sidebar=root.querySelector('[aria-label="Sidebar"], nav.bg-sidebar')||root.querySelector('.agy-inset-shell')?.children?.[0];
-    if(!sidebar)return;
-    for(const el of sidebar.querySelectorAll('button, a, [role="button"]')){
+    for(const el of root.querySelectorAll('button, a, [role="button"]')){
       const txt=(el.textContent||'').replace(/\s+/g,' ').trim();
-      if(/^New\s+Conversation\b/i.test(txt)&&txt.length<40){newChatBtn=el;el.setAttribute('data-aw-new-chat','');return;}
+      if(!/New\s+Conversation/i.test(txt)||txt.length>=40)continue;
+      const r=el.getBoundingClientRect?.();
+      if(r&&r.left>360)continue;
+      newChatBtn=el;el.setAttribute('data-aw-new-chat','');return;
     }
   }
   function syncTopBar(target,bounds){
@@ -552,8 +553,8 @@
       body[data-aw-theme] [data-aw-topbar-inner]{background:none!important;background-color:transparent!important;background-image:none!important;border-bottom:0!important;border-color:transparent!important;color:${t.fg}!important}
       body[data-aw-theme] [data-aw-topbar] button,body[data-aw-theme] [data-aw-topbar] [role="button"]{color:${t.fg}!important}
       body[data-aw-theme] [data-aw-topbar] button:not(:hover),body[data-aw-theme] [data-aw-topbar] [role="button"]:not(:hover){background:transparent!important;background-color:transparent!important;background-image:none!important}
-      body[data-aw-theme] [data-aw-new-chat]{background-color:color-mix(in srgb,${t.card} 65%,transparent)!important;border-color:color-mix(in srgb,${t.border} 55%,transparent)!important;color:${t.fg}!important}
-      body[data-aw-theme] [data-aw-new-chat]:hover{background-color:color-mix(in srgb,${t.accent} 18%,${t.card})!important;border-color:color-mix(in srgb,${t.accent} 40%,${t.border})!important}
+      body[data-aw-theme] [data-aw-new-chat]{background:none!important;background-color:color-mix(in srgb,${t.card} 68%,transparent)!important;border-color:color-mix(in srgb,${t.border} 55%,transparent)!important;color:${t.fg}!important}
+      body[data-aw-theme] [data-aw-new-chat]:hover{background:none!important;background-color:color-mix(in srgb,${t.accent} 20%,${t.card})!important;border-color:color-mix(in srgb,${t.accent} 45%,${t.border})!important}
     `;
     if(off){clearChromeTags();delete document.body.dataset.awTheme;delete document.body.dataset.awMode;style.textContent='';host.style.colorScheme=hostIsLight()?'light':'dark';}
     else if(!full){

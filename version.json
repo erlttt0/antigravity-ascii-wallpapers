@@ -1,4 +1,4 @@
 {
-  "version": "1.2.4",
-  "notes": "Theme the New Conversation sidebar button cleanly without affecting other buttons"
+  "version": "1.2.5",
+  "notes": "Fix New Conversation button matching in 2.38.0 sidebar"
 }

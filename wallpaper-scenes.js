@@ -1080,6 +1080,158 @@ const drawAsciiScene = (() => {
         // Raked sand: rings around each stone, straight furrows everywhere else.
         const s = dmin < .16 ? Math.sin(dmin * 80) : Math.sin(y * 95 + .5 * Math.sin(x * 2));
         if (s > .55) { o.v = .55; o.c = s > .85 ? 7 : 1; o.g = dmin < .16 ? 14 : 3; }
+      } },
+    winter: { pal: ['#ffffff', '#173a30', '#245446', '#e6f2fa', '#c2dcf0', '#6d8ead', '#7a4928', '#ffb84d', '#8fb1cf', '#4a2a16'], ink: '#4d6f8c', inkA: .32,
+      bg(g, w, h) { grad(g, w, h, [[0, '#89b0d4'], [.52, '#bed8ee'], [.78, '#d9eaf7'], [1, '#eaf3fb']]); glow(g, w * .24, h * .82, h * .38, '#ffbe5536'); },
+      pre(t, A, o) { const spd = 1 + .4 * (o?.e || 0); for (let k = 0; k < 64; k++) { const z = hash(k, 13); PX[k] = hash(k, 3) * A + .022 * Math.sin(t * (.6 + z) + k); PY[k] = wrap(hash(k, 7) + t * spd * (.022 + .045 * z), 1.1) - .05; PZ[k] = z; } },
+      f(x, y, t, A, o, i, j) {
+        // Gentle drifting snow across the foreground.
+        for (let k = 0; k < 64; k++) if (Math.abs(x - PX[k]) < o.cw * .55 && Math.abs(y - PY[k]) < o.ch * .5) { const z = PZ[k]; if (z > .74) { o.t = 1; o.c = 0; } else { o.g = z > .46 ? 6 : 1; o.c = 0; o.v = 1; } return; }
+        // Cozy timber cabin in a clearing on the left with stone chimney and soft white smoke puffs.
+        const cx = .24, base = .90, eave = .80, peak = .69, hw = .11, dx = x - cx;
+        if (dx > .046 && dx < .074 && y < eave - .02 && y > peak - .025) { o.t = 1; o.c = 5; return; }
+        if (y < peak - .02 && y > peak - .28) {
+          for (let p = 0; p < 5; p++) {
+            const age = wrap(t * .14 + p * .2, 1), py = peak - .03 - age * .22;
+            const px = cx + .06 + age * .042 + .01 * Math.sin(t * 1.3 + p * 1.7);
+            const rx = .012 + age * .018, ry = .01 + age * .014;
+            const sd = Math.hypot((x - px) / rx, (y - py) / ry);
+            if (sd < 1) { o.v = (1 - age) * (1 - sd * .45) * .85; o.c = 0; o.g = sd < .5 ? 3 : 2; return; }
+          }
+        }
+        if (Math.abs(dx) < hw + .018 && y >= peak && y <= base) {
+          const roofY = peak + (Math.abs(dx) / (hw + .018)) * (eave - peak);
+          if (y >= roofY && y < roofY + .034) { o.t = 1; o.c = y < roofY + .022 ? 0 : 4; return; }
+          if (y >= roofY + .034 && Math.abs(dx) < hw) {
+            const win = (Math.abs(dx + .054) < .019 || Math.abs(dx - .054) < .019) && y > eave + .024 && y < base - .028;
+            const door = Math.abs(dx) < .017 && y > base - .068;
+            o.t = 1; o.c = win ? 7 : door ? 9 : 6; return;
+          }
+        }
+        // Frosted evergreen pines framing both sides (kept clear of the cabin).
+        for (let k = 0; k < PINES.length; k++) {
+          const P = PINES[k], px = P[0] < 0 ? A + P[0] : P[0]; if (Math.abs(px - cx) < .19) continue;
+          const h = P[2] * .95, q = (y - P[1] + h) / h; if (q < 0 || q > 1) continue;
+          const pdx = x - px;
+          if (q > .87) { if (Math.abs(pdx) < h * .045) { o.t = 1; o.c = 6; return; } continue; }
+          const tier = (q * 4.2) % 1, phw = h * .36 * (q * .75 + .25) * (.62 + .38 * tier);
+          if (Math.abs(pdx) < phw) { o.t = 1; o.c = tier < .22 || Math.abs(pdx) > phw - .01 ? 0 : pdx < 0 ? 2 : 1; return; }
+        }
+        // Snow-covered ground & frozen pond shimmer, plus taller snow-capped mountains behind.
+        if (y > .90 + .012 * Math.sin(x * 4)) {
+          if (x > .40 && x < A - .14 && y > .925) { const sh = Math.sin(x * 36 + y * 80 + t * .6); o.t = 1; o.c = sh > .7 ? 0 : 4; return; }
+          o.t = 1; o.c = 3; return;
+        }
+        const m = .56 - .24 * tri(x * 1.15 + .2) - .09 * tri(x * 2.7 + .4) - .02 * fbm(x * 8, 2);
+        if (y > m) { o.t = 1; o.c = y < m + .065 + .03 * noise(x * 18, 4) ? 0 : 8; }
+      } },
+    christmas: { pal: ['#ffe680', '#124a2e', '#1c6b42', '#e83a4b', '#ffd04a', '#48c6ff', '#ffffff', '#6b4228', '#d4f0ff', '#a82030'], ink: '#ffd97d', inkA: .32,
+      bg(g, w, h) { grad(g, w, h, [[0, '#040b12'], [.55, '#0b1e28'], [.84, '#11292a'], [1, '#1a3338']]); glow(g, w * .78, h * .25, h * .38, '#ffd04a24'); },
+      pre(t, A, o) { const spd = 1 + .35 * (o?.e || 0); for (let k = 0; k < 56; k++) { const z = hash(k, 17); PX[k] = hash(k, 5) * A + .02 * Math.sin(t * .5 + k); PY[k] = wrap(hash(k, 11) + t * spd * (.018 + .035 * z), 1.05) - .03; PZ[k] = z; } },
+      f(x, y, t, A, o, i, j) {
+        const trees = [[A - .2, .88, .54], [.13, .89, .38]], twk = 1 + .5 * (o?.e || 0);
+        // Glowing star on top of each tree + fairy lights & gifts underneath.
+        for (let m = 0; m < trees.length; m++) {
+          const tx = trees[m][0], base = trees[m][1], th = trees[m][2], top = base - th, dx = x - tx;
+          const sd = Math.hypot(dx, y - (top - .02));
+          if (sd < .026) { o.t = 1; o.c = 0; return; }
+          if (sd < .07 && (Math.abs(dx) < .009 || Math.abs(y - (top - .02)) < .009)) { o.v = .85 + .15 * Math.sin(t * 4 * twk + m); o.c = 0; o.g = 6; return; }
+          const q = (y - top) / th;
+          if (q >= 0 && q <= 1) {
+            if (q > .88) { if (Math.abs(dx) < th * .05) { o.t = 1; o.c = 7; return; } }
+            else {
+              const tier = (q * 4.8) % 1, hw = th * .36 * (q * .78 + .22) * (.64 + .36 * tier);
+              if (Math.abs(dx) < hw) {
+                const bulb = hash(i * 3 + m, j * 5);
+                if (bulb > .87 && q > .08) {
+                  const on = Math.sin(t * 3.5 * twk + bulb * 40 + i) > -.15;
+                  o.t = 1; o.c = !on ? 1 : bulb > .96 ? 3 : bulb > .93 ? 4 : bulb > .9 ? 5 : 6; return;
+                }
+                o.t = 1; o.c = dx < 0 ? 2 : 1; return;
+              }
+            }
+          }
+          // Wrapped gift boxes under the main tree.
+          if (m === 0) {
+            for (let g = 0; g < 3; g++) {
+              const gx = tx + (g - 1) * .075, gy = base + .015, gw = .026, gh = .034;
+              if (Math.abs(x - gx) < gw && y > gy - gh && y < gy) {
+                const rib = Math.abs(x - gx) < .006 || Math.abs(y - (gy - gh * .5)) < .005;
+                o.t = 1; o.c = rib ? 4 : g === 0 ? 3 : g === 1 ? 5 : 9; return;
+              }
+            }
+          }
+        }
+        // Gentle snow & twinkling stars.
+        for (let k = 0; k < 56; k++) if (Math.abs(x - PX[k]) < o.cw * .5 && Math.abs(y - PY[k]) < o.ch * .45) { o.g = PZ[k] > .5 ? 6 : 1; o.c = 6; o.v = .9; return; }
+        if (y > .88 + .01 * Math.sin(x * 4)) { o.t = 1; o.c = noise(x * 16, y * 16) > .55 ? 8 : 6; return; }
+        const h = hash(i, j); if (y < .58 && h > .986) { o.v = .45 + .5 * Math.sin(t * 1.8 + h * 50); o.c = h > .994 ? 0 : 8; o.g = 1; }
+      } },
+    santa: { pal: ['#fff4cc', '#ff3b4e', '#e63244', '#ffd25a', '#e0a268', '#ffffff', '#1b285c', '#2c3d82', '#9ac2ff', '#ffcf70', '#185236'], ink: '#ffe699', inkA: .32,
+      bg(g, w, h) { grad(g, w, h, [[0, '#04081a'], [.55, '#0b1436'], [1, '#182452']]); glow(g, w * .76, h * .24, h * .4, '#fff4cc30'); },
+      pre(t, A, o) { const spd = 1 + .35 * (o?.e || 0); for (let k = 0; k < 50; k++) { const z = hash(k, 23); PX[k] = hash(k, 19) * A + .02 * Math.sin(t * .4 + k); PY[k] = wrap(hash(k, 29) + t * spd * (.02 + .035 * z), 1.05) - .03; PZ[k] = z; } },
+      f(x, y, t, A, o, i, j) {
+        // Santa's sleigh + 2 galloping reindeer rendered FIRST so they fly IN FRONT of the moon.
+        const sx = wrap(t * .06, A + 1.05) - .52, sy = .25 + .022 * Math.sin(t * 1.3);
+        const rx = x - sx, ry = y - sy;
+        if (rx > -.2 && rx < .02 && ry > -.07 && ry < .065) {
+          const runner = ry > .042 && ry < .058 && rx > -.19 && rx < .015;
+          const curl = rx > -.005 && rx < .02 && ry > .02 && ry <= .046;
+          if (runner || curl) { o.t = 1; o.c = 3; return; }
+          const body = ry > .005 && ry < .042 && rx > -.185 && rx < -.015;
+          const back = rx > -.195 && rx < -.155 && ry > -.03 && ry <= .015;
+          if (body || back) { o.t = 1; o.c = 2; return; }
+          if (rx > -.11 && rx < -.045 && ry > -.065 && ry <= .005) {
+            const hat = ry < -.038 && rx > -.095 && rx < -.055;
+            const pom = Math.hypot(rx + .098, ry + .052) < .012;
+            const face = ry >= -.038 && ry < -.018 && rx > -.088 && rx < -.052;
+            o.t = 1; o.c = pom ? 5 : hat ? 2 : face ? 5 : 2; return;
+          }
+          if (rx > -.16 && rx < -.112 && ry > -.045 && ry <= .005) { o.t = 1; o.c = 4; return; }
+        }
+        if (rx >= .01 && rx < .12 && Math.abs(ry - .008) < .004) { o.v = .85; o.c = 3; o.g = 2; return; }
+        for (let r = 0; r < 2; r++) {
+          const rcx = .15 + r * .17, rcy = .012 * Math.sin(t * 4.2 + r * 2.1), dx = rx - rcx, dy = ry - rcy;
+          if (r === 1 && Math.hypot(dx - .064, dy + .028) < .015) { o.t = 1; o.c = 1; return; }
+          const body = Math.abs(dx) < .042 && Math.abs(dy) < .018;
+          const neck = dx > .022 && dx < .048 && dy > -.032 && dy < 0;
+          const head = dx > .034 && dx < .066 && dy > -.04 && dy < -.014;
+          const antler = dx > .024 && dx < .052 && dy > -.062 && dy <= -.038 && (Math.abs(dx - .036) < .007 || dy < -.05);
+          const legF = dx > .02 && dx < .036 && dy >= .016 && dy < .046;
+          const legB = dx > -.038 && dx < -.022 && dy >= .016 && dy < .046;
+          if (body || neck || head || antler || legF || legB) { o.t = 1; o.c = 4; return; }
+        }
+        // Full moon in upper right (behind Santa & reindeer).
+        const mx = A * .76, my = .24, md = Math.hypot(x - mx, y - my);
+        if (md < .1) { o.t = 1; o.c = noise(x * 22, y * 22) > .64 ? 9 : 0; return; }
+        // Magic stardust trail behind the sleigh.
+        if (rx < -.19 && rx > -.58 && Math.abs(ry - .015 * Math.sin(x * 16 - t * 4)) < .045 * (1 - (-rx - .19) / .39)) {
+          if (hash(i + Math.floor(t * 8), j) > .62) { o.v = .88; o.c = hash(i, j) > .5 ? 3 : 0; o.g = 6; return; }
+        }
+        // Larger snowy pitched-roof village cottages & pines along the bottom.
+        const slot = Math.floor(x / .34), sx0 = (slot + .5) * .34, hdx = x - sx0, kind = hash(slot, 11);
+        if (kind > .26) {
+          const hw = .115 + .025 * hash(slot, 3), eave = .80 - .04 * hash(slot, 5), peak = eave - .105;
+          if (hdx > .04 && hdx < .068 && y < eave - .02 && y > peak - .02) { o.t = 1; o.c = 6; return; }
+          if (Math.abs(hdx) < hw + .018 && y >= peak && y <= 1) {
+            const roofY = peak + (Math.abs(hdx) / (hw + .018)) * (eave - peak);
+            if (y >= roofY && y < roofY + .034) { o.t = 1; o.c = 5; return; }
+            if (y >= roofY + .034 && Math.abs(hdx) < hw) {
+              const win = (Math.abs(hdx + .048) < .022 || Math.abs(hdx - .048) < .022) && y > eave + .032 && y < eave + .095;
+              o.t = 1; o.c = win ? 9 : slot % 2 ? 7 : 6; return;
+            }
+          }
+        } else {
+          const th = .28, q = (y - (.96 - th)) / th;
+          if (q >= 0 && q <= 1) {
+            const tier = (q * 4.0) % 1, hw = th * .36 * (q * .75 + .25) * (.64 + .36 * tier);
+            if (Math.abs(hdx) < hw) { o.t = 1; o.c = tier < .24 ? 5 : 10; return; }
+          }
+        }
+        if (y > .95 + .01 * Math.sin(x * 5)) { o.t = 1; o.c = 5; return; }
+        // Snowfall & stars.
+        for (let k = 0; k < 50; k++) if (Math.abs(x - PX[k]) < o.cw * .5 && Math.abs(y - PY[k]) < o.ch * .45) { o.g = PZ[k] > .55 ? 6 : 1; o.c = 5; o.v = .9; return; }
+        const h = hash(i, j); if (y < .78 && h > .985) { o.v = .45 + .5 * Math.sin(t * 1.5 + h * 40); o.c = h > .993 ? 0 : 8; o.g = 1; }
       } }
   };
 

@@ -754,9 +754,9 @@ function createUiHarness(initialHidden = false, opts = {}) {
   const batch1 = ui.drawCalls.filter(c => c.w === 160).length;
   assert(batch1 >= 1 && batch1 <= 6, `First rAF preview batch must draw at most 6 stale cards (got ${batch1})`);
 
-  // Drain all remaining preview batches (50 total -> 1 sync + 49 queued across <= 9 rAF ticks)
+  // Drain all remaining preview batches (53 total -> 1 sync + 52 queued across <= 9 rAF ticks)
   for (let k = 0; k < 12; k++) ui.flushRaf(116);
-  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length + initPreviewDraws, 50, 'All 50 preview cards must finish across rAF batches');
+  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length + initPreviewDraws, 53, 'All 53 preview cards must finish across rAF batches');
 
   // Search filter hiding/showing already-stamped cards must NOT redraw them
   ui.drawCalls.length = 0;
@@ -781,9 +781,9 @@ function createUiHarness(initialHidden = false, opts = {}) {
   glyphSel.value = 'blocks';
   glyphSel.dispatchEvent({ type: 'change' });
   for (let k = 0; k < 12; k++) ui.flushRaf(116);
-  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, 50, 'Cancelling mid-queue and switching glyphs must re-stamp all 50 cards cleanly');
+  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, 53, 'Cancelling mid-queue and switching glyphs must re-stamp all 53 cards cleanly');
   const canvases = sr.querySelectorAll('.choice canvas');
-  assert(canvases.length === 50 && canvases.every(c => c.dataset.previewKey === 'blocks'), 'All 50 preview canvases must carry final blocks previewKey');
+  assert(canvases.length === 53 && canvases.every(c => c.dataset.previewKey === 'blocks'), 'All 53 preview canvases must carry final blocks previewKey');
 }
 
 {
@@ -815,7 +815,7 @@ function createUiHarness(initialHidden = false, opts = {}) {
   ui.document.hidden = false;
   ui.fireDoc('visibilitychange');
   for (let k = 0; k < 12; k++) ui.flushRaf(116);
-  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, 49, 'Returning to visible must resume only remaining 49 unstamped preview cards');
+  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, 52, 'Returning to visible must resume only remaining 52 unstamped preview cards');
 }
 
 const flushMicro = async () => { for (let i = 0; i < 32; i++) await Promise.resolve(); };
@@ -1615,7 +1615,7 @@ async function runTrack2AsyncTests() {
     const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
     const readmeMd = fs.readFileSync(path.join(rootDir, 'README.md'), 'utf8');
 
-    assert(!/\b23\b/.test(indexHtml), 'index.html must not contain stale 23 theme count');
+    assert(!/\b23\s+live\b/i.test(indexHtml), 'index.html must not contain stale 23 live theme count');
     assert(!/9\s+light|14\s+dark/i.test(indexHtml), 'index.html must not contain stale 9 light / 14 dark counts');
     assert(!/No network requests\./i.test(indexHtml), 'index.html must accurately describe local 127.0.0.1 quota polling');
     assert(indexHtml.includes(`${totalThemes}`), `index.html must document ${totalThemes} themes`);

@@ -1,6 +1,6 @@
 # ASCII Wallpapers for Antigravity
 
-Live, animated backgrounds for the [Antigravity](https://antigravity.google) desktop app, drawn entirely in text characters. 50 themes, a searchable sidebar picker, and nothing leaves your machine.
+Live, animated backgrounds for the [Antigravity](https://antigravity.google) desktop app, drawn entirely in text characters. 53 themes, a searchable sidebar picker, and nothing leaves your machine.
 
 **[Watch the demo and see the themes →](https://mix4o445.github.io/antigravity-ascii-wallpapers/)**
 
@@ -10,7 +10,7 @@ Live, animated backgrounds for the [Antigravity](https://antigravity.google) des
 
 ## Features
 
-- **50 live themes**: 22 light and 28 dark. Cloud Drift, Aurora, Honu Lagoon, Koi Pond, Jellyfish, Paper Boats, Sakura, Fireflies, Moonlit, Ember Dunes, Night Rain, Snowfall, Sky Lanterns, Windy Meadow, Spiral Galaxy, Bamboo Grove, Digital Rain, Morning Tide, Autumn Leaves, Alpine Dawn, Retro Sunset, Lava Lamp, Starry Catnap, Supercell, Black Smokers, Candlelight, Neon Alley, Black Hole, Volcano, Swirling Night, Radar Scope, Ice Giant, Kelp Forest, Signal Glitch, Peacock Feathers, Blueprint, Stained Glass, Ink Wash, Ice Cave, Hot Air Balloons, Coral Reef, Pop Art, Paper Cranes, Matcha, Desert Oasis, Lavender Fields, Windmills, Island Palms, Moire and Zen Garden.
+- **53 live themes**: 23 light and 30 dark. Cloud Drift, Aurora, Honu Lagoon, Koi Pond, Jellyfish, Paper Boats, Sakura, Fireflies, Moonlit, Ember Dunes, Night Rain, Snowfall, Sky Lanterns, Windy Meadow, Spiral Galaxy, Bamboo Grove, Digital Rain, Morning Tide, Autumn Leaves, Alpine Dawn, Retro Sunset, Lava Lamp, Starry Catnap, Supercell, Black Smokers, Candlelight, Neon Alley, Black Hole, Volcano, Swirling Night, Radar Scope, Ice Giant, Kelp Forest, Signal Glitch, Peacock Feathers, Blueprint, Stained Glass, Ink Wash, Ice Cave, Hot Air Balloons, Coral Reef, Pop Art, Paper Cranes, Matcha, Desert Oasis, Lavender Fields, Windmills, Island Palms, Moire, Zen Garden, Winter Cabin, Christmas Eve and Santa's Sleigh.
 - **Sidebar picker**: themes open in a panel docked to the right, with live previews, names, search, a Light/Dark filter and Shuffle. Arrow keys move through the grid.
 - **Whole-app theming (or wallpaper-only)**: the sidebar, side panel, menus, composer, outer title bar and Windows caption buttons are recolored to match each scene, or uncheck **Adjust → Theme app** to keep Antigravity's stock UI chrome.
 - **Animated model intelligence slider**: replaces the composer model picker with a magnetic, spring-snapping effort slider (`Light` → `Medium` → `High` → `Extra High` → `Ultra`) featuring streaming sparkles, a confetti burst, and a radial ASCII shockwave in the background on max effort. Matches your active wallpaper theme and Antigravity's font automatically, and can be toggled under **Adjust → Model slider**.
@@ -144,7 +144,7 @@ Agent reactivity uses the running-agent count that Antigravity already sends fro
 
 | File | Purpose |
 |---|---|
-| `wallpaper-scenes.js` | The 50 scene renderers |
+| `wallpaper-scenes.js` | The 53 scene renderers |
 | `ascii-wallpapers.js` | Theme definitions, picker UI, topbar/sidebar theming and quota bar |
 | `model-slider.js` | Animated Shadow DOM model intelligence slider and composer quota ring |
 | `wallpapers-main.js` | Saves preferences and handles `version.json` auto-updates in the main process |

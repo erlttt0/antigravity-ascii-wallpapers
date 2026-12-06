@@ -151,6 +151,10 @@ Agent reactivity uses the running-agent count that Antigravity already sends fro
 | `manage-wallpapers.cjs` | Install, verify, status and restore |
 | `version.json` | Current mod version and release notes for auto-updates |
 
+## Ports
+
+- [Grok Bot](grok-port/README.md) - the same wallpapers, picker and Bot Character portrait for the Grok Bot desktop app.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

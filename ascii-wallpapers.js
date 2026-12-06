@@ -55,7 +55,10 @@
     {id:'windmills',name:'Windmills',light:true,sky:'#aeb4bf',floor:'#eeede6',beam:'#d9dce2',chrome:'#dcdee2',panel:'#f8f8f6',card:'#f0f0ec',fg:'#22262c',muted:'#50565e',border:'#b8bcc4',accent:'#e04a5a',ink:'#ffffff',glyph:'#6a707a'},
     {id:'island',name:'Island Palms',light:true,sky:'#7ccaf0',floor:'#2aa0c0',beam:'#a8e8f0',chrome:'#c4e6f2',panel:'#f2fbfe',card:'#eaf6fa',fg:'#16323e',muted:'#40606c',border:'#94c4d4',accent:'#1a8ab0',ink:'#ffffff',glyph:'#4e7a88'},
     {id:'opart',name:'Moire',light:true,sky:'#f7f7f3',floor:'#efefea',beam:'#dcdcd6',chrome:'#efefea',panel:'#fbfbf8',card:'#f2f2ee',fg:'#121212',muted:'#555555',border:'#cfcfc8',accent:'#e23a3a',ink:'#ffffff',glyph:'#444444'},
-    {id:'zen',name:'Zen Garden',light:true,sky:'#f4ece0',floor:'#ece2d2',beam:'#e8dcc8',chrome:'#ece4d8',panel:'#fbf8f2',card:'#f6f0e6',fg:'#2e2a22',muted:'#625a4c',border:'#d4c8b4',accent:'#5a8a4a',ink:'#ffffff',glyph:'#8a8270'}
+    {id:'zen',name:'Zen Garden',light:true,sky:'#f4ece0',floor:'#ece2d2',beam:'#e8dcc8',chrome:'#ece4d8',panel:'#fbf8f2',card:'#f6f0e6',fg:'#2e2a22',muted:'#625a4c',border:'#d4c8b4',accent:'#5a8a4a',ink:'#ffffff',glyph:'#8a8270'},
+    {id:'winter',name:'Winter Cabin',light:true,sky:'#b8d4ec',floor:'#e6f1fa',beam:'#ffffff',chrome:'#cce0f2',panel:'#f4f9fd',card:'#eef6fc',fg:'#1a2d40',muted:'#4a647a',border:'#9db9d2',accent:'#2b6fa8',ink:'#ffffff',glyph:'#5c7d99'},
+    {id:'christmas',name:'Christmas Eve',light:false,sky:'#07131a',floor:'#0d2224',beam:'#1e4d3a',chrome:'#09181e',panel:'#0a1a20',card:'#12282d',fg:'#f8f4ea',muted:'#b4c9be',border:'#2d5848',accent:'#e84a5f',ink:'#ffd97d',glyph:'#1a3832'},
+    {id:'santa',name:'Santa\'s Sleigh',light:false,sky:'#060c24',floor:'#121b42',beam:'#384890',chrome:'#09102c',panel:'#0a1230',card:'#15204a',fg:'#f6f5ff',muted:'#b8c2e4',border:'#3a4880',accent:'#ff4d5a',ink:'#ffe699',glyph:'#1a2554'}
   ];
   const native=typeof electron_1!=='undefined'?{
     get:()=>electron_1.ipcRenderer.invoke('ascii-wallpapers:get'),

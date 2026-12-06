@@ -4,7 +4,7 @@
   const {app,ipcMain}=require('electron');
   const fs=require('fs'), path=require('path'), vm=require('vm');
   const {spawn}=require('child_process');
-  const THEMES=new Set(['off','clouds','aurora','lagoon','koi','jelly','boats','sakura','fireflies','moon','dunes','rain','snow','lanterns','meadow','galaxy','bamboo','code','tide','autumn','alpine','retro','lava','catnap','supercell','vents','candles','neon','blackhole','volcano','starry','radar','saturn','kelp','glitch','peacock','blueprint','stainedglass','inkwash','glacier','balloons','reef','popart','cranes','tea','oasis','lavender','windmills','island','opart','zen']);
+  const THEMES=new Set(['off','clouds','aurora','lagoon','koi','jelly','boats','sakura','fireflies','moon','dunes','rain','snow','lanterns','meadow','galaxy','bamboo','code','tide','autumn','alpine','retro','lava','catnap','supercell','vents','candles','neon','blackhole','volcano','starry','radar','saturn','kelp','glitch','peacock','blueprint','stainedglass','inkwash','glacier','balloons','reef','popart','cranes','tea','oasis','lavender','windmills','island','opart','zen','winter','christmas','santa']);
   const MOD_FILES=['manage-wallpapers.cjs','wallpaper-scenes.js','ascii-wallpapers.js','model-slider.js','wallpapers-main.js'];
   const BASE_RAW='https://raw.githubusercontent.com/erlttt0/antigravity-ascii-wallpapers/main';
   const META=globalThis.__AGY_WALLPAPERS_META||{};

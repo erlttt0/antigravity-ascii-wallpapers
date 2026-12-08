@@ -572,6 +572,13 @@ function createUiHarness(initialHidden = false, opts = {}) {
       toggleAttribute: (k, force) => { const has = el.attributes[k] !== undefined; if (force ?? !has) el.setAttribute(k, ''); else el.removeAttribute(k); },
       append(...nodes) { for (const n of nodes) { if (typeof n === 'string') el.textContent += n; else { n.parentNode = el; el.children.push(n); } } },
       prepend(...nodes) { for (let i = nodes.length - 1; i >= 0; i--) { const n = nodes[i]; n.parentNode = el; el.children.unshift(n); } },
+      insertBefore(n, ref) {
+        if (n.parentNode) n.parentNode.children = n.parentNode.children.filter(c => c !== n);
+        n.parentNode = el;
+        const i = ref ? el.children.indexOf(ref) : -1;
+        if (i < 0) el.children.push(n); else el.children.splice(i, 0, n);
+        return n;
+      },
       remove() { if (el.parentNode) { el.parentNode.children = el.parentNode.children.filter(c => c !== el); el.parentNode = null; } },
       replaceChildren(...nodes) { for (const c of el.children) c.parentNode = null; el.children = []; el.append(...nodes); },
       querySelectorAll(sel) {
@@ -746,17 +753,29 @@ function createUiHarness(initialHidden = false, opts = {}) {
   const sr = ui.getHost().shadowRoot;
   ui.drawCalls.length = 0;
   sr.querySelector('.trigger').dispatchEvent({ type: 'click' });
+  // Theme sections start collapsed, so opening the picker must not stamp any preview yet.
+  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, 0, 'Collapsed outline sections must not draw previews on open');
+  ui.flushRaf(116);
+  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, 0, 'Collapsed outline sections must not queue preview batches');
+  const TOTAL = sr.querySelectorAll('.choice').length;
+  assert(TOTAL >= 100, `Merged theme list must include the Extras themes (got ${TOTAL})`);
+  const heads = sr.querySelectorAll('.sec-head');
+  assert(heads.length >= 5, 'Theme picker must group themes into outline sections');
+
+  // Expanding every section shows all cards: the active card is stamped synchronously, the rest in rAF batches.
+  ui.drawCalls.length = 0;
+  for (const h of heads) h.dispatchEvent({ type: 'click' });
   const initPreviewDraws = ui.drawCalls.filter(c => c.w === 160).length;
-  assert.strictEqual(initPreviewDraws, 1, 'Opening picker must draw only the active visible card synchronously');
+  assert.strictEqual(initPreviewDraws, 1, 'Expanding sections must draw only the active visible card synchronously');
 
   ui.drawCalls.length = 0;
   ui.flushRaf(116);
   const batch1 = ui.drawCalls.filter(c => c.w === 160).length;
   assert(batch1 >= 1 && batch1 <= 6, `First rAF preview batch must draw at most 6 stale cards (got ${batch1})`);
 
-  // Drain all remaining preview batches (53 total -> 1 sync + 52 queued across <= 9 rAF ticks)
-  for (let k = 0; k < 12; k++) ui.flushRaf(116);
-  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length + initPreviewDraws, 53, 'All 53 preview cards must finish across rAF batches');
+  // Drain all remaining preview batches (6 per rAF tick)
+  for (let k = 0; k < Math.ceil(TOTAL / 6) + 2; k++) ui.flushRaf(116);
+  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length + initPreviewDraws, TOTAL, 'All preview cards must finish across rAF batches');
 
   // Search filter hiding/showing already-stamped cards must NOT redraw them
   ui.drawCalls.length = 0;
@@ -780,10 +799,10 @@ function createUiHarness(initialHidden = false, opts = {}) {
   ui.drawCalls.length = 0;
   glyphSel.value = 'blocks';
   glyphSel.dispatchEvent({ type: 'change' });
-  for (let k = 0; k < 12; k++) ui.flushRaf(116);
-  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, 53, 'Cancelling mid-queue and switching glyphs must re-stamp all 53 cards cleanly');
+  for (let k = 0; k < Math.ceil(TOTAL / 6) + 2; k++) ui.flushRaf(116);
+  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, TOTAL, 'Cancelling mid-queue and switching glyphs must re-stamp every card cleanly');
   const canvases = sr.querySelectorAll('.choice canvas');
-  assert(canvases.length === 53 && canvases.every(c => c.dataset.previewKey === 'blocks'), 'All 53 preview canvases must carry final blocks previewKey');
+  assert(canvases.length === TOTAL && canvases.every(c => c.dataset.previewKey === 'blocks'), 'Every preview canvas must carry final blocks previewKey');
 }
 
 {
@@ -806,7 +825,10 @@ function createUiHarness(initialHidden = false, opts = {}) {
 {
   // Minor 3: visibilitychange pauses/cancels queued previews while hidden and resumes remaining cards cleanly
   const ui = createUiHarness(false);
-  ui.getHost().shadowRoot.querySelector('.trigger').dispatchEvent({ type: 'click' });
+  const sr = ui.getHost().shadowRoot;
+  sr.querySelector('.trigger').dispatchEvent({ type: 'click' });
+  for (const h of sr.querySelectorAll('.sec-head')) h.dispatchEvent({ type: 'click' });
+  const TOTAL = sr.querySelectorAll('.choice').length;
   ui.drawCalls.length = 0;
   ui.document.hidden = true;
   ui.fireDoc('visibilitychange');
@@ -814,8 +836,8 @@ function createUiHarness(initialHidden = false, opts = {}) {
   assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, 0, 'Hidden window must cancel queued preview rAF batches');
   ui.document.hidden = false;
   ui.fireDoc('visibilitychange');
-  for (let k = 0; k < 12; k++) ui.flushRaf(116);
-  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, 52, 'Returning to visible must resume only remaining 52 unstamped preview cards');
+  for (let k = 0; k < Math.ceil(TOTAL / 6) + 2; k++) ui.flushRaf(116);
+  assert.strictEqual(ui.drawCalls.filter(c => c.w === 160).length, TOTAL - 1, 'Returning to visible must resume only the remaining unstamped preview cards');
 }
 
 const flushMicro = async () => { for (let i = 0; i < 32; i++) await Promise.resolve(); };
@@ -1097,7 +1119,9 @@ async function runTrack2AsyncTests() {
     search.value = 'sakura';
     search.dispatchEvent({ type: 'input' });
     trigger.dispatchEvent({ type: 'click' });
-    assert.strictEqual(sr.activeElement, sr.querySelector('[data-theme="sakura"]'), 'Opening filtered panel when active theme is hidden must focus first visible card');
+    const firstVisible = sr.querySelectorAll('.choice').find(b => !b.hidden);
+    assert(firstVisible, 'Search for sakura must leave at least one card visible');
+    assert.strictEqual(sr.activeElement, firstVisible, 'Opening filtered panel when active theme is hidden must focus first visible card');
     trigger.dispatchEvent({ type: 'click' });
     search.value = 'zzzznonexistent';
     search.dispatchEvent({ type: 'input' });
@@ -1360,6 +1384,62 @@ async function runTrack2AsyncTests() {
     assert.doesNotThrow(() => new vm.Script(repackedMain), 'Repacked main.js ending without semicolon must compile');
     assert.doesNotThrow(() => new vm.Script(repackedPreload), 'Repacked preload.js ending without semicolon must compile');
 
+    // 1b. Merged Extras: acrylic window hook in dist/utils.js, recovery from the old Extras pack, clean restore, no personal paths
+    {
+      const os = require('os');
+      const readPacked = (bytes, p) => {
+        const { header, dataStart } = installer.parse(bytes);
+        let node = header;
+        for (const part of p.split('/')) node = node.files[part];
+        return bytes.subarray(dataStart + Number(node.offset), dataStart + Number(node.offset) + node.size).toString('utf8');
+      };
+      const curtain = 'const baseWin = new electron_1.BaseWindow({\n            ...baseWindowOptions,\n            backgroundColor: curtainColor,\n        });';
+      const files = {
+        'package.json': { buf: JSON.stringify({ productName: 'Antigravity', version: '2.39.0', main: 'dist/main.js' }) },
+        'dist/main.js': { buf: 'const electron = require("electron");\n' },
+        'dist/preload.js': { buf: 'const electron_1 = require("electron");\n' },
+        'dist/utils.js': { buf: 'const electron_1 = require("electron");\nconst curtainColor = "#000";\nconst baseWindowOptions = {};\n' + curtain + '\n' }
+      };
+      const clean = buildSyntheticAsar(files);
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-extras-merge-'));
+      const asarPath = path.join(tmp, 'app.asar');
+      fs.writeFileSync(asarPath, clean);
+      const savedArgv = [...process.argv], savedLog = console.log, savedWarn = console.warn;
+      console.log = () => {}; console.warn = () => {};
+      try {
+        process.argv = ['node', 'manage-wallpapers.cjs', 'install', asarPath];
+        installer.main();
+        const installed = fs.readFileSync(asarPath);
+        const utils = readPacked(installed, 'dist/utils.js');
+        assert(utils.includes("backgroundColor: '#00000000'") && !utils.includes('backgroundColor: curtainColor'), 'Install must make the window background transparent in dist/utils.js for Acrylic Glass');
+        assert.doesNotThrow(() => new vm.Script(utils), 'Patched dist/utils.js must compile');
+        assert(readPacked(installed, 'dist/preload.js').includes('Antigravity Extras'), 'Installed preload must carry the merged Extras module');
+
+        // The old standalone Extras pack re-packed the archive on top of an install, so it no longer matches the receipt.
+        const layered = buildSyntheticAsar({
+          ...files,
+          'dist/preload.js': { buf: readPacked(installed, 'dist/preload.js') + '\n// BEGIN CLEAN START SCREEN\n;void 0;\n// END CLEAN START SCREEN\n' },
+          'dist/main.js': { buf: readPacked(installed, 'dist/main.js') }
+        });
+        fs.writeFileSync(asarPath, layered);
+        installer.main();
+        const reinstalled = fs.readFileSync(asarPath);
+        assert(!readPacked(reinstalled, 'dist/preload.js').includes('BEGIN CLEAN START SCREEN'), 'Reinstall over the old Extras pack must start again from the clean backup');
+        assert(reinstalled.equals(installed), 'Reinstall over the old Extras pack must produce the same archive as a fresh install');
+
+        process.argv = ['node', 'manage-wallpapers.cjs', 'restore', asarPath];
+        fs.writeFileSync(asarPath, layered);
+        installer.main();
+        assert(fs.readFileSync(asarPath).equals(clean), 'Uninstall must restore the original archive even with the old Extras pack on top');
+      } finally {
+        process.argv = savedArgv; console.log = savedLog; console.warn = savedWarn;
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+      const mainSrc = fs.readFileSync(path.join(rootDir, 'wallpapers-main.js'), 'utf8');
+      assert(!/[A-Za-z]:\\\\Users\\\\|\/Users\/[^/'"]+\/|\/home\/[^/'"]+\//.test(mainSrc), 'wallpapers-main.js must not contain absolute user paths');
+      assert(mainSrc.includes("withNative('audio'") && mainSrc.includes("withNative('dwm'"), 'Native helpers must be compiled on demand, not loaded from a fixed path');
+    }
+
     // 2. parse() bounds checks
     assert(typeof installer.parse === 'function', 'parse() must be exported for validation testing');
     assert.throws(() => installer.parse(Buffer.from([4, 0, 0, 0])), /Unexpected ASAR format/, 'Short buffer (<16B) must throw Unexpected ASAR format');
@@ -1616,7 +1696,7 @@ async function runTrack2AsyncTests() {
     const readmeMd = fs.readFileSync(path.join(rootDir, 'README.md'), 'utf8');
 
     assert(!/\b23\s+live\b/i.test(indexHtml), 'index.html must not contain stale 23 live theme count');
-    assert(!/9\s+light|14\s+dark/i.test(indexHtml), 'index.html must not contain stale 9 light / 14 dark counts');
+    assert(!/\b9\s+light|\b14\s+dark/i.test(indexHtml), 'index.html must not contain stale 9 light / 14 dark counts');
     assert(!/No network requests\./i.test(indexHtml), 'index.html must accurately describe local 127.0.0.1 quota polling');
     assert(indexHtml.includes(`${totalThemes}`), `index.html must document ${totalThemes} themes`);
     assert(new RegExp(`${lightThemes}\\s+light,\\s*${darkThemes}\\s+dark`).test(indexHtml), `index.html must document ${lightThemes} light, ${darkThemes} dark`);
@@ -1716,7 +1796,8 @@ async function runTrack2AsyncTests() {
     assert.strictEqual(sr.querySelector('.panel').style.top, '42px', 'Theme picker panel must dock 6px below outer titlebar');
 
     const css = uiOuter.document.getElementById('agy-ascii-style').textContent;
-    assert(css.includes('html:has(> body[data-aw-theme])'), 'CSS must override html background while theme is active');
+    assert(css.includes('html[data-aw-theme]'), 'CSS must override html background while theme is active (without slow root :has())');
+    assert.strictEqual(uiOuter.document.documentElement.dataset.awTheme, uiOuter.document.body.dataset.awTheme, 'documentElement must mirror data-aw-theme');
     assert(css.includes('[data-aw-topbar]') && css.includes('[data-aw-topbar-inner]') && css.includes('[data-aw-shell-wrap]'), 'CSS must style outer titlebar and transparent shell wrappers');
 
     // Switching to Off must remove chrome tags and restore html/root mode classes
@@ -1733,7 +1814,7 @@ async function runTrack2AsyncTests() {
     sr.querySelector('[data-theme="sakura"]').dispatchEvent({ type: 'click' });
     assert.strictEqual(outerBar.getAttribute('data-aw-topbar'), '', 'Selecting theme after Off must re-apply data-aw-topbar');
     const cssNonFull = uiOuter.document.getElementById('agy-ascii-style').textContent;
-    assert(cssNonFull.includes('[data-aw-topbar]') && cssNonFull.includes('html:has(> body[data-aw-theme])'), 'Wallpaper-only (!full) branch must also style outer topbar');
+    assert(cssNonFull.includes('[data-aw-topbar]') && cssNonFull.includes('html[data-aw-theme]'), 'Wallpaper-only (!full) branch must also style outer topbar');
 
     uiOuter.window.__agyAsciiDispose();
     assert.strictEqual(outerBar.getAttribute('data-aw-topbar'), null, 'dispose() must remove data-aw-topbar');
@@ -1803,7 +1884,7 @@ async function runTrack2AsyncTests() {
     assert(sliderSource.includes('setThemePalette') && sliderSource.includes('window.__agyActiveTheme'), 'model-slider.js must apply full theme palettes and read initial __agyActiveTheme');
     assert(sliderSource.includes('--slider-font') && sliderSource.includes('setFontFamily'), 'model-slider.js must inherit Antigravity default font via --slider-font');
     assert(sliderSource.includes('__agyAsciiReact'), 'model-slider.js must trigger background reaction on Ultra / max effort');
-    assert(sliderSource.includes('createQuotaCircle') && sliderSource.includes('findComposerModeButton') && typeof fakeWin.__agyModelSlider.setQuota === 'function', 'model-slider.js must provide composer quota usage circle viewer');
+    assert(!sliderSource.includes('createQuotaCircle') && !sliderSource.includes('agy-composer-quota-host') && typeof fakeWin.__agyModelSlider.setQuota === 'function', 'model-slider.js must not add its own composer quota ring (Antigravity shows its own gauge) but must keep the setQuota hook');
     assert(sliderSource.includes('extractNativeIconMarkup') && sliderSource.includes('captureIconsFromMenuItems'), 'model-slider.js must clone original Antigravity model icons from the native DOM');
     assert(sliderSource.includes('.agy-inset-shell') && sliderSource.includes('onLayoutTransition'), 'model-slider.js must track sidebar/panel layout shifts');
 
@@ -1846,6 +1927,158 @@ async function runTrack2AsyncTests() {
     assert.strictEqual(uiSlider.window.__agyActiveQuota, undefined, 'dispose() must clear window.__agyActiveQuota');
     assert.strictEqual(uiSlider.window.__agyRefreshQuota, undefined, 'dispose() must clear window.__agyRefreshQuota');
     assert.strictEqual(uiSlider.window.__agyAsciiReact, undefined, 'dispose() must clear window.__agyAsciiReact');
+  }
+
+  // Test 25: Your background (custom image/video upload, palette extraction, Settings page, and Upload card)
+  {
+    assert.strictEqual(allThemes[0].id, 'clouds', 'First theme must remain clouds (default)');
+    assert.strictEqual(allThemes[1].id, 'custom', 'Second theme must be Your background (custom)');
+    assert.strictEqual(allThemes[1].name, 'Your background', 'Custom theme must be named Your background');
+    assert.strictEqual(allThemes.length, 110, 'Total theme count must be 110');
+    assert.strictEqual(allThemes.filter(t => t.light).length, 29, 'Light theme count must be 29');
+    assert.strictEqual(allThemes.filter(t => !t.light).length, 81, 'Dark theme count must be 81');
+
+    const mainSrc = fs.readFileSync(path.join(rootDir, 'wallpapers-main.js'), 'utf8');
+    const sliderSrc = fs.readFileSync(path.join(rootDir, 'model-slider.js'), 'utf8');
+    assert(
+      mainSrc.includes('ascii-wallpapers:media-get') &&
+      mainSrc.includes('ascii-wallpapers:media-save') &&
+      mainSrc.includes('ascii-wallpapers:media-update') &&
+      mainSrc.includes('ascii-wallpapers:media-clear'),
+      'wallpapers-main.js must expose all 4 custom media IPC handlers'
+    );
+    assert(
+      sliderSrc.includes("id: 'custom'") &&
+      sliderSrc.includes('renderCustomBgSection') &&
+      sliderSrc.includes('window.__agyCustomBg'),
+      'model-slider.js must render the Your background settings page via window.__agyCustomBg'
+    );
+
+    let openedSettingsPage = null;
+    const uiCustom = createUiHarness(false, { initialPrefs: JSON.stringify({ theme: 'clouds' }) });
+    uiCustom.window.__agySettings = { open: (p) => { openedSettingsPage = p; } };
+    assert(uiCustom.window.__agyCustomBg && typeof uiCustom.window.__agyCustomBg.upload === 'function', 'ascii-wallpapers must expose window.__agyCustomBg hook');
+    assert.strictEqual(uiCustom.window.__agyCustomBg.get().hasMedia, false, 'Fresh session must have no uploaded media');
+
+    const sr = uiCustom.getHost().shadowRoot;
+    const customCard = sr.querySelector('[data-theme="custom"]');
+    assert(customCard, 'Themes picker must include Your background card');
+    assert.strictEqual(customCard.querySelector('.kind')?.textContent, 'Upload', 'Unpopulated Your background card must be labelled Upload');
+
+    // Clicking Upload card when nothing is uploaded opens the Your background settings page
+    customCard.dispatchEvent({ type: 'click' });
+    assert.strictEqual(openedSettingsPage, 'custom', 'Clicking empty Your background card must open the custom Settings page');
+
+    // Style & dim updates work cleanly via __agyCustomBg
+    await uiCustom.window.__agyCustomBg.setMode('picture');
+    assert.strictEqual(uiCustom.window.__agyCustomBg.get().mode, 'picture', 'setMode must update custom background style');
+    await uiCustom.window.__agyCustomBg.setDim(40, false);
+    assert.strictEqual(uiCustom.window.__agyCustomBg.get().dim, 40, 'setDim must update custom background dim percentage');
+
+    uiCustom.window.__agyAsciiDispose();
+    assert.strictEqual(uiCustom.window.__agyCustomBg, undefined, 'dispose() must clean up window.__agyCustomBg');
+  }
+
+  // Test 26: Performance Profiles (Quality / Balanced / Lite) in Settings, frame pacing, DPR scaling, and Lite CSS
+  {
+    const sliderSrc = fs.readFileSync(path.join(rootDir, 'model-slider.js'), 'utf8');
+    assert(sliderSrc.includes("perfProfile: 'balanced'"), 'powerDefaults must default perfProfile to balanced');
+    assert(sliderSrc.includes("k: 'p.perfProfile'"), 'Settings SET_PAGES must include Performance profile control');
+    assert(sliderSrc.includes("['quality', 'Quality']") && sliderSrc.includes("['balanced', 'Balanced']") && sliderSrc.includes("['lite', 'Lite']"), 'Performance profile must offer Quality, Balanced, and Lite options');
+    assert(sliderSrc.includes('data-agy-perf="lite"'), 'extrasStyle must disable backdrop-filter and text-shadow in Lite profile');
+    assert(asciiSource.includes("window.__agyPerfProfile==='lite'?1:1.5"), 'ascii-wallpapers.js resize() must cap DPR to 1 in Lite profile');
+    assert(asciiSource.includes('window.__agyApplyPerfProfile'), 'ascii-wallpapers.js must expose live __agyApplyPerfProfile hook');
+  }
+
+  // Test 27: Favorite star button on theme cards & header + Favorites filter tab
+  {
+    const uiFav = createUiHarness(false, { initialPrefs: JSON.stringify({ theme: 'clouds' }) });
+    const sr = uiFav.getHost().shadowRoot;
+    const favFilter = sr.querySelector('.filter[data-filter="favorites"]');
+    assert(favFilter, 'Themes sidebar must include a Favorites filter tab');
+
+    const nowFav = sr.querySelector('.now-fav');
+    assert(nowFav, 'Themes sidebar header must include a favorite star button for the active theme');
+    assert.strictEqual(nowFav.getAttribute('aria-pressed'), 'false', 'Active theme must start unfavorited');
+
+    // Toggle favorite on active theme ('clouds') via header star button
+    nowFav.dispatchEvent({ type: 'click' });
+    assert.strictEqual(nowFav.getAttribute('aria-pressed'), 'true', 'Clicking header star must favorite active theme');
+    assert(uiFav.window.__agyWallpaperPrefs.get().favorites.includes('clouds'), 'favorites pref must include clouds');
+
+    // Toggle favorite on another card ('sakura') via card star button (must not switch theme)
+    const sakuraFav = sr.querySelector('.fav[data-fav="sakura"]');
+    assert(sakuraFav, 'Each theme card must have a favorite star button');
+    sakuraFav.dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    assert.strictEqual(sakuraFav.getAttribute('aria-pressed'), 'true', 'Clicking card star must mark sakura as favorite');
+    assert.strictEqual(uiFav.window.__agyWallpaperPrefs.get().theme, 'clouds', 'Clicking card star must not switch active theme');
+
+    // Switch to Favorites filter tab: only favorited cards should be visible (and auto-expanded)
+    const filtersEl = sr.querySelector('.filters');
+    filtersEl.dispatchEvent({ type: 'click', target: favFilter });
+    assert.strictEqual(sr.querySelector('[data-theme="clouds"]').hidden, false, 'Favorited clouds card must be visible under Favorites filter');
+    assert.strictEqual(sr.querySelector('[data-theme="sakura"]').hidden, false, 'Favorited sakura card must be visible under Favorites filter');
+    assert.strictEqual(sr.querySelector('[data-theme="aurora"]').hidden, true, 'Non-favorited card must be hidden under Favorites filter');
+
+    // Unfavorite clouds via card star button: should disappear from Favorites filter
+    sr.querySelector('.fav[data-fav="clouds"]').dispatchEvent({ type: 'click', stopPropagation() {}, preventDefault() {} });
+    assert.strictEqual(sr.querySelector('[data-theme="clouds"]').hidden, true, 'Unfavorited clouds card must hide under Favorites filter');
+    assert.deepStrictEqual(uiFav.window.__agyWallpaperPrefs.get().favorites, ['sakura'], 'favorites pref must persist remaining favorites');
+
+    uiFav.window.__agyAsciiDispose();
+  }
+
+  // Test 28: Issue #18 regression — "Extra High" must count as 1 tier mention (not 2) and never fall back to clicking a submenu trigger
+  {
+    const sliderSrc = fs.readFileSync(path.join(rootDir, 'model-slider.js'), 'utf8');
+    const ctmMatch = sliderSrc.match(/function countTierMentions\([\s\S]*?\r?\n    \}/);
+    const mtiMatch = sliderSrc.match(/function matchTierOnlyItem\([\s\S]*?\r?\n    \}/);
+    const modelReMatch = sliderSrc.match(/const MODEL_NAME_RE = [^;]+;/);
+    assert(ctmMatch && mtiMatch && modelReMatch, 'countTierMentions and matchTierOnlyItem must exist in model-slider.js');
+    const { countTierMentions, matchTierOnlyItem } = new Function(
+      modelReMatch[0] + '\n' + ctmMatch[0] + '\n' + mtiMatch[0] + '\nreturn { countTierMentions, matchTierOnlyItem };'
+    )();
+    assert.strictEqual(countTierMentions('extra high'), 1, '"extra high" must count as 1 tier mention');
+    assert.strictEqual(countTierMentions('extra high deepest reasoning'), 1, '"extra high" with description must count as 1 tier mention');
+    assert.strictEqual(countTierMentions('gemini 4 neon extra high'), 1, '"gemini 4 neon extra high" must count as 1 tier mention');
+    assert(countTierMentions('light medium high extra high') >= 4, 'container listing multiple tiers must still be rejected');
+
+    const baseRow = { getAttribute: (a) => (a === 'aria-haspopup' ? 'menu' : null), contains: () => false };
+    const extraHighItem = { getAttribute: () => null, contains: () => false };
+    const highItem = { getAttribute: () => null, contains: () => false };
+    const items = [
+      { el: baseRow, text: 'Gemini 4 Neon Extra High' },
+      { el: highItem, text: 'High Smarter' },
+      { el: extraHighItem, text: 'Extra High Deepest reasoning' }
+    ];
+    const picked = matchTierOnlyItem(items, 'Extra High', baseRow);
+    assert.strictEqual(picked?.el, extraHighItem, 'matchTierOnlyItem must match "Extra High" submenu item with description');
+    assert(
+      sliderSrc.includes('else if (isSubTrigger)') && sliderSrc.includes('Never click a submenu trigger row as fallback'),
+      'waitForSubmenuTier must never click a submenu trigger row as fallback (which resets effort to Medium)'
+    );
+  }
+
+  // Test 29: Optional auto-reinstall detector on Antigravity updates (opt-in, off by default)
+  {
+    const vm = require('vm');
+    assert.strictEqual(typeof installer.installWatcher, 'function', 'manage-wallpapers.cjs must export installWatcher');
+    assert.strictEqual(typeof installer.uninstallWatcher, 'function', 'manage-wallpapers.cjs must export uninstallWatcher');
+    assert.strictEqual(typeof installer.buildWatchScript, 'function', 'manage-wallpapers.cjs must export buildWatchScript');
+    const watchSrc = installer.buildWatchScript();
+    new vm.Script(watchSrc, { filename: 'watch-reinstall.cjs' });
+    assert(watchSrc.includes('.ascii-wallpapers.json') && watchSrc.includes("execFileSync(process.execPath,[mgr,'install',archive]"), 'watch-reinstall.cjs must compare receipt hash and invoke manage-wallpapers.cjs install');
+
+    const mainSrc = fs.readFileSync(path.join(rootDir, 'wallpapers-main.js'), 'utf8');
+    const sliderSrc = fs.readFileSync(path.join(rootDir, 'model-slider.js'), 'utf8');
+    const mgrSrc = fs.readFileSync(path.join(rootDir, 'manage-wallpapers.cjs'), 'utf8');
+    assert(mainSrc.includes('ascii-wallpapers:watcher-status') && mainSrc.includes('ascii-wallpapers:watcher-set'), 'wallpapers-main.js must expose watcher-status and watcher-set IPC handlers');
+    assert(sliderSrc.includes("k: 'w.autoReinstall'"), 'Settings Updates page must expose opt-in Auto-reinstall toggle');
+    assert(asciiSource.includes('autoReinstall=false'), 'autoReinstall must default to false (opt-in only)');
+    assert(mgrSrc.includes('uninstallWatcher();'), 'restore/uninstall must remove the auto-reinstall watcher');
+    // Regression: under ELECTRON_RUN_AS_NODE, Electron's fs treats app.asar as a directory unless noAsar is set.
+    assert(/if\(process\.versions&&process\.versions\.electron\)process\.noAsar=true;/.test(mgrSrc.slice(0, 400)), 'manage-wallpapers.cjs must set process.noAsar at the top when run inside Electron');
+    assert(watchSrc.includes('process.noAsar=true'), 'watch-reinstall.cjs must set process.noAsar when run inside Electron');
   }
 
   console.log('Tests passed.');

@@ -1,4 +1,4 @@
 {
-  "version": "1.3.1",
-  "notes": "v1.3.1: Fix Extra High / XHigh model effort selection in submenu (handles glued React badges/descriptions and Max alias) and fix Windows install.ps1 action reset"
+  "version": "1.3.0",
+  "notes": "v1.3.0: 110 themes + custom image/video uploads, Favorites, Settings (Alt+Shift+S), Acrylic Glass, Equalizer, Performance Profiles, optional update auto-reinstall, and Extra High effort fix"
 }

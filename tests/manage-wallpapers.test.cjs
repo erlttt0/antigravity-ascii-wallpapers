@@ -2081,6 +2081,13 @@ async function runTrack2AsyncTests() {
     assert(watchSrc.includes('process.noAsar=true'), 'watch-reinstall.cjs must set process.noAsar when run inside Electron');
   }
 
+  // Test 30: install.ps1 clears sticky ASCII_WALLPAPERS_ACTION and does not swallow node output
+  {
+    const ps1Src = fs.readFileSync(path.join(rootDir, 'install.ps1'), 'utf8');
+    assert(ps1Src.includes('Remove-Item Env:ASCII_WALLPAPERS_ACTION'), 'install.ps1 must clear ASCII_WALLPAPERS_ACTION after reading it');
+    assert(ps1Src.includes('& $nodeExe @nodeArgs | Out-Host'), 'install.ps1 must pipe node output to Out-Host so Invoke-WallpaperInstaller does not swallow it');
+  }
+
   console.log('Tests passed.');
 }
 

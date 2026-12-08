@@ -22,6 +22,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Prevent a one-shot $env:ASCII_WALLPAPERS_ACTION = "uninstall" from sticking across subsequent runs in the same shell.
+if (Test-Path Env:ASCII_WALLPAPERS_ACTION) {
+  Remove-Item Env:ASCII_WALLPAPERS_ACTION -ErrorAction SilentlyContinue
+}
+
 $RepoOwner = 'erlttt0'
 $RepoName = 'antigravity-ascii-wallpapers'
 $BaseUrl = "https://raw.githubusercontent.com/$RepoOwner/$RepoName/$Ref"
@@ -124,7 +129,7 @@ function Invoke-WallpaperInstaller {
       $nodeArgs += $Path
     }
 
-    & $nodeExe @nodeArgs
+    & $nodeExe @nodeArgs | Out-Host
     $exitCode = $LASTEXITCODE
     if ($exitCode -ne 0) {
       return $exitCode

@@ -2028,31 +2028,51 @@ async function runTrack2AsyncTests() {
     uiFav.window.__agyAsciiDispose();
   }
 
-  // Test 28: Issue #18 regression — "Extra High" must count as 1 tier mention (not 2) and never fall back to clicking a submenu trigger
+  // Test 28: Issue #18 regression — "Extra High" / "XHigh" matching (glued React spans, descriptions, aliases, never clicking submenu trigger)
   {
     const sliderSrc = fs.readFileSync(path.join(rootDir, 'model-slider.js'), 'utf8');
+    const segMatch = sliderSrc.match(/function getTextSegments\([\s\S]*?\r?\n    \}/);
     const ctmMatch = sliderSrc.match(/function countTierMentions\([\s\S]*?\r?\n    \}/);
     const mtiMatch = sliderSrc.match(/function matchTierOnlyItem\([\s\S]*?\r?\n    \}/);
     const modelReMatch = sliderSrc.match(/const MODEL_NAME_RE = [^;]+;/);
-    assert(ctmMatch && mtiMatch && modelReMatch, 'countTierMentions and matchTierOnlyItem must exist in model-slider.js');
-    const { countTierMentions, matchTierOnlyItem } = new Function(
-      modelReMatch[0] + '\n' + ctmMatch[0] + '\n' + mtiMatch[0] + '\nreturn { countTierMentions, matchTierOnlyItem };'
+    assert(segMatch && ctmMatch && mtiMatch && modelReMatch, 'getTextSegments, countTierMentions and matchTierOnlyItem must exist in model-slider.js');
+    const { getTextSegments, countTierMentions, matchTierOnlyItem } = new Function(
+      modelReMatch[0] + '\n' + segMatch[0] + '\n' + ctmMatch[0] + '\n' + mtiMatch[0] + '\nreturn { getTextSegments, countTierMentions, matchTierOnlyItem };'
     )();
     assert.strictEqual(countTierMentions('extra high'), 1, '"extra high" must count as 1 tier mention');
     assert.strictEqual(countTierMentions('extra high deepest reasoning'), 1, '"extra high" with description must count as 1 tier mention');
     assert.strictEqual(countTierMentions('gemini 4 neon extra high'), 1, '"gemini 4 neon extra high" must count as 1 tier mention');
     assert(countTierMentions('light medium high extra high') >= 4, 'container listing multiple tiers must still be rejected');
 
+    // Glued React spans: <div><span>Extra High</span><span>New</span></div> must split into separate segments
+    const gluedEl = {
+      nodeType: 1, tagName: 'DIV', textContent: 'Extra HighNew',
+      childNodes: [
+        { nodeType: 1, tagName: 'SPAN', childNodes: [{ nodeType: 3, nodeValue: 'Extra High' }] },
+        { nodeType: 1, tagName: 'SPAN', childNodes: [{ nodeType: 3, nodeValue: 'New' }] }
+      ]
+    };
+    assert.deepStrictEqual(getTextSegments(gluedEl), ['Extra High', 'New'], 'getTextSegments must split adjacent React spans');
+
     const baseRow = { getAttribute: (a) => (a === 'aria-haspopup' ? 'menu' : null), contains: () => false };
     const extraHighItem = { getAttribute: () => null, contains: () => false };
     const highItem = { getAttribute: () => null, contains: () => false };
     const items = [
-      { el: baseRow, text: 'Gemini 4 Neon Extra High' },
-      { el: highItem, text: 'High Smarter' },
-      { el: extraHighItem, text: 'Extra High Deepest reasoning' }
+      { el: baseRow, text: 'Gemini 4 Neon High', segments: ['Gemini 4 Neon', 'High'] },
+      { el: highItem, text: 'High Smarter', segments: ['High', 'Smarter'] },
+      { el: extraHighItem, text: 'Extra High New More thorough than High', segments: ['Extra High', 'New', 'More thorough than High'] }
     ];
-    const picked = matchTierOnlyItem(items, 'Extra High', baseRow);
-    assert.strictEqual(picked?.el, extraHighItem, 'matchTierOnlyItem must match "Extra High" submenu item with description');
+    assert.strictEqual(matchTierOnlyItem(items, 'Extra High', baseRow)?.el, extraHighItem, 'matchTierOnlyItem must match Extra High even when description mentions High or has New badge');
+    assert.strictEqual(matchTierOnlyItem(items, 'XHigh', baseRow)?.el, extraHighItem, 'matchTierOnlyItem must map XHigh alias to Extra High');
+    assert.strictEqual(matchTierOnlyItem(items, 'High', baseRow)?.el, highItem, 'matchTierOnlyItem for High must pick High and never Extra High');
+
+    // Fallback to "Max" when submenu labels the top tier as Max instead of Extra High
+    const maxItem = { getAttribute: () => null, contains: () => false };
+    assert.strictEqual(
+      matchTierOnlyItem([{ el: highItem, text: 'High', segments: ['High'] }, { el: maxItem, text: 'Max Deepest', segments: ['Max', 'Deepest'] }], 'Extra High', baseRow)?.el,
+      maxItem,
+      'matchTierOnlyItem must fall back to Max when no Extra High item exists'
+    );
     assert(
       sliderSrc.includes('else if (isSubTrigger)') && sliderSrc.includes('Never click a submenu trigger row as fallback'),
       'waitForSubmenuTier must never click a submenu trigger row as fallback (which resets effort to Medium)'

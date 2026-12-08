@@ -10,7 +10,7 @@
       { match: /^(light|minimal|low|fast)$/i, key: 'Light', desc: 'fastest' },
       { match: /^(medium|balanced|standard)$/i, key: 'Medium', desc: 'balanced' },
       { match: /^(high|thinking)$/i, key: 'High', desc: 'smarter' },
-      { match: /^(extra\s*high|xhigh|very\s*high)$/i, key: 'Extra High', desc: 'much smarter' },
+      { match: /^(extra[\s-]*high|x[\s-]*high|very[\s-]*high)$/i, key: 'Extra High', desc: 'much smarter' },
       { match: /^(ultra|max)$/i, key: 'Ultra', desc: 'smartest, consumes usage limits faster' }
     ];
 
@@ -23,7 +23,7 @@
     ];
 
     const MODEL_NAME_RE = /\b(gemini|claude|gpt|opus|sonnet|haiku|flash|pro|argon|o[134](?:\b|-)|deepseek|llama|qwen|orchestrator)\b/i;
-    const TIER_SUFFIX_RE = /(?:\s*\((Extra\s+High|Very\s+High|XHigh|Light|Minimal|Low|Fast|Medium|Balanced|High|Thinking|Ultra|Max)\)|\s+(Extra\s+High|Very\s+High|XHigh|Light|Minimal|Low|Fast|Medium|Balanced|High|Thinking|Ultra|Max))$/i;
+    const TIER_SUFFIX_RE = /(?:\s*\((Extra[\s-]+High|Very[\s-]+High|X[\s-]*High|Light|Minimal|Low|Fast|Medium|Balanced|High|Thinking|Ultra|Max)\)|\s+(Extra[\s-]+High|Very[\s-]+High|X[\s-]*High|Light|Minimal|Low|Fast|Medium|Balanced|High|Thinking|Ultra|Max))$/i;
 
     // Cloned directly from Antigravity's own native model menu / composer button DOM (never hand-drawn).
     const nativeIcons = new Map();
@@ -1354,9 +1354,40 @@
       }
     }
 
+    function getTextSegments(el) {
+      if (!el) return [];
+      const out = [];
+      const walk = (node) => {
+        if (!node) return;
+        if (node.nodeType === 3) {
+          const s = String(node.nodeValue || '').replace(/\s+/g, ' ').trim();
+          if (s) out.push(s);
+          return;
+        }
+        if (node.nodeType === 1) {
+          const tag = String(node.tagName || '').toUpperCase();
+          if (tag === 'SVG' || tag === 'STYLE' || tag === 'SCRIPT') return;
+        }
+        const kids = node.childNodes;
+        if (kids && kids.length) {
+          for (let i = 0; i < kids.length; i++) walk(kids[i]);
+        }
+      };
+      if (el.childNodes && el.childNodes.length) walk(el);
+      if (!out.length) {
+        const raw = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (raw) out.push(raw);
+      }
+      return out;
+    }
+
+    function getSpacedText(el) {
+      return getTextSegments(el).join(' ').replace(/\s+/g, ' ').trim();
+    }
+
     function looksLikeModelButton(el) {
       if (!el || el.closest?.('#agy-ascii-controls, #agy-model-slider-host')) return false;
-      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      const text = getSpacedText(el);
       if (!text || text.length > 64) return false;
       const hitKnown = knownConfigs.some(c => {
         const p = parseModelLabel(c?.label);
@@ -1482,8 +1513,9 @@
           if (seen.has(el) || el === nativeBtn) continue;
           if (el.closest?.('#agy-ascii-controls, #agy-model-slider-host')) continue;
           seen.add(el);
-          const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
-          if (txt && txt.length < 120) items.push({ el, text: txt });
+          const segments = getTextSegments(el);
+          const txt = segments.join(' ').replace(/\s+/g, ' ').trim();
+          if (txt && txt.length < 140) items.push({ el, text: txt, segments });
         }
       }
       return items;
@@ -1496,34 +1528,67 @@
     }
 
     function countTierMentions(normText) {
-      const matches = String(normText || '').match(/\b(?:extra\s+high|very\s+high|xhigh|light|minimal|low|fast|medium|balanced|standard|high|ultra|max)\b/gi);
+      const matches = String(normText || '').match(/\b(?:extra\s+high|very\s+high|x\s*high|light|minimal|low|fast|medium|balanced|standard|high|ultra|max(?:imum)?)\b/gi);
       return matches ? new Set(matches.map(m => m.replace(/\s+/g, ' ').toLowerCase())).size : 0;
     }
 
     function matchTierOnlyItem(items, tierLabel, excludeEl) {
       if (!tierLabel) return null;
-      const norm = (s) => String(s || '').replace(/[()–—·•✓✔]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+      const norm = (s) => String(s || '').replace(/[()–—\-·•✓✔:]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
       const tierLow = norm(tierLabel);
-      const aliases = tierLow === 'medium' ? ['medium', 'med', 'balanced', 'standard']
-        : tierLow === 'extra high' ? ['extra high', 'xhigh', 'very high']
-        : tierLow === 'light' ? ['light', 'low', 'minimal', 'fast']
-        : tierLow === 'low' ? ['low', 'light', 'minimal', 'fast']
-        : tierLow === 'ultra' ? ['ultra', 'max']
-        : [tierLow];
+      let aliases = [tierLow];
+      let fallbackAliases = [];
+      if (['light', 'low', 'minimal', 'fast', 'min'].includes(tierLow)) {
+        aliases = ['light', 'low', 'minimal', 'fast', 'min'];
+      } else if (['medium', 'med', 'balanced', 'standard'].includes(tierLow)) {
+        aliases = ['medium', 'med', 'balanced', 'standard'];
+      } else if (['high', 'thinking'].includes(tierLow)) {
+        aliases = ['high', 'thinking'];
+      } else if (['extra high', 'xhigh', 'x high', 'very high'].includes(tierLow)) {
+        aliases = ['extra high', 'xhigh', 'x high', 'very high'];
+        fallbackAliases = ['max', 'maximum', 'ultra'];
+      } else if (['ultra', 'max', 'maximum'].includes(tierLow)) {
+        aliases = ['ultra', 'max', 'maximum'];
+        fallbackAliases = ['extra high', 'xhigh', 'x high', 'very high'];
+      }
       const pool = items.filter(x =>
         x.el !== excludeEl &&
         !x.el?.contains?.(excludeEl) &&
         x.el?.getAttribute?.('aria-haspopup') !== 'menu'
       );
-      return pool.find(x => aliases.includes(norm(x.text)))
-        || pool.find(x => {
-          const t = norm(x.text);
-          return !MODEL_NAME_RE.test(t) && countTierMentions(t) <= 1 && aliases.some(a => t.startsWith(a + ' '));
-        })
-        || pool.find(x => {
-          const t = norm(x.text);
-          return !MODEL_NAME_RE.test(t) && countTierMentions(t) <= 1 && aliases.some(a => new RegExp(`\\b${a}\\b`, 'i').test(t));
-        })
+      const baseMenu = excludeEl?.closest?.('[role="menu"], [data-radix-menu-content]');
+      const submenuPool = baseMenu
+        ? pool.filter(x => {
+            const m = x.el?.closest?.('[role="menu"], [data-radix-menu-content]');
+            return m && m !== baseMenu;
+          })
+        : [];
+      const searchIn = (list, targetAliases) => {
+        if (!list.length || !targetAliases.length) return null;
+        const segsOf = (x) => (Array.isArray(x.segments) && x.segments.length ? x.segments : [x.text]).map(norm).filter(Boolean);
+        return list.find(x => targetAliases.includes(norm(x.text)))
+          || list.find(x => {
+            const segs = segsOf(x);
+            return segs.length > 0 && targetAliases.includes(segs[0]);
+          })
+          || list.find(x => {
+            const segs = segsOf(x);
+            return !MODEL_NAME_RE.test(norm(x.text)) && segs.some(s => targetAliases.includes(s));
+          })
+          || list.find(x => {
+            const t = norm(x.text);
+            return !MODEL_NAME_RE.test(t) && targetAliases.some(a => t.startsWith(a + ' '));
+          })
+          || list.find(x => {
+            const t = norm(x.text);
+            return !MODEL_NAME_RE.test(t) && countTierMentions(t) <= 1 && targetAliases.some(a => new RegExp(`\\b${a.replace(/\s+/g, '\\s+')}\\b`, 'i').test(t));
+          })
+          || null;
+      };
+      return (submenuPool.length && searchIn(submenuPool, aliases))
+        || searchIn(pool, aliases)
+        || (submenuPool.length && searchIn(submenuPool, fallbackAliases))
+        || searchIn(pool, fallbackAliases)
         || null;
     }
 
@@ -1641,7 +1706,7 @@
           if (pendingRawLabel && pendingRawLabel !== targetRawLabel) {
             const next = pendingRawLabel;
             pendingRawLabel = null;
-            applyNativeSelection(next);
+            setTimeout(() => applyNativeSelection(next), 90);
             return;
           }
           pendingRawLabel = null;
@@ -1807,7 +1872,7 @@
         overlay.style.display = 'block';
       }
 
-      const txt = (nativeBtn.textContent || '').replace(/\s+/g, ' ').trim();
+      const txt = getSpacedText(nativeBtn);
       if (txt && txt !== lastNativeText && performance.now() >= suppressSyncUntil) {
         lastNativeText = txt;
         const btnIcon = extractNativeIconMarkup(nativeBtn);

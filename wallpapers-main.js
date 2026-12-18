@@ -13,7 +13,7 @@
   const stagingRoot=()=>path.join(app.getPath('userData'),'ascii-wallpapers-staging');
   function assertOrigin(event){
     const sf=event?.senderFrame,sender=event?.sender;
-    if(!sf||sf.parent||(sender?.mainFrame&&sf!==sender.mainFrame)||sender?.getType?.()==='webview'||!/^https:\/\/127\.0\.0\.1:\d+\//.test(sf.url||'')){
+    if(!sf||sf.parent||(sender?.mainFrame&&sf!==sender.mainFrame)||sender?.getType?.()==='webview'||!/^https?:\/\/127\.0\.0\.1:\d+\//.test(sf.url||'')){
       throw Error('Unsupported wallpaper origin');
     }
   }

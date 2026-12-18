@@ -514,7 +514,7 @@
     return csrf;
   }
   async function loadQuota(){
-    if(!alive||suspended||!prefs.quota||document.hidden||!/^https:\/\/127\.0\.0\.1:\d+$/.test(location.origin))return;
+    if(!alive||suspended||!prefs.quota||document.hidden||!/^https?:\/\/127\.0\.0\.1:\d+$/.test(location.origin))return;
     const seq=++quotaSeq;quotaAbort?.abort();
     const ctrl=new AbortController();quotaAbort=ctrl;quotaLoading=true;
     const tmo=setTimeout(()=>ctrl.abort(),8000);
@@ -1049,7 +1049,9 @@ syncFavUI();
     const rectOf=(id,allowEmpty)=>{const el=document.querySelector('[data-testid="'+id+'"]');if(!el)return null;const r=el.getBoundingClientRect();return (allowEmpty||r.width>0)&&r.height>0&&r.top>=-2&&r.top<50&&r.left<vw-1&&r.right>=0?r:null;};
     const wc=rectOf('window-controls-reserve')||rectOf('custom-window-controls');
     let L=wc?wc.left:vw,found=!!wc,ref=wc;
-    for(const r of TB_CLUSTER.map(rectOf).filter(Boolean).sort((a,b)=>b.right-a.right)){if(r.right>=L-14&&r.left<L){L=r.left;found=true;ref=r;}}
+    // Antigravity adds buttons to this toolbar without listing them anywhere (Open IDE), so take every one it holds.
+    const toolbar=[...(document.querySelector('[data-testid="pane-titlebar-toolbar"]')?.querySelectorAll('button, a, [role="button"]')||[])].map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0&&r.top>=-2&&r.top<50&&r.left<vw-1&&r.right>=0);
+    for(const r of [...TB_CLUSTER.map(rectOf).filter(Boolean),...toolbar].sort((a,b)=>b.right-a.right)){if(r.right>=L-14&&r.left<L){L=r.left;found=true;ref=r;}}
     if(!found)return null;
     clearTitlebarCorner(['window-controls-reserve','custom-window-controls',...TB_CLUSTER]);
     watchTitlebar();

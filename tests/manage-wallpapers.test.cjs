@@ -1016,6 +1016,17 @@ async function runTrack2AsyncTests() {
     await flushMicro();
     assert.strictEqual(seenCookieToks[0], 'tok_cookie==', 'document.cookie csrfToken= fallback must preserve = padding');
     uiCookie.window.__agyAsciiDispose();
+
+    // Antigravity 2.41 Hub UI is served over http on loopback: quota must still load there
+    let httpRpcs = 0;
+    const uiHttp = createUiHarness(false, {
+      origin: 'http://127.0.0.1:43210',
+      cookie: 'csrfToken=tok_http',
+      fetch: () => { httpRpcs++; return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ response: { groups: [] } }) }); }
+    });
+    await flushMicro();
+    assert(httpRpcs > 0, 'quota must be requested on the http loopback Hub origin');
+    uiHttp.window.__agyAsciiDispose();
   }
 
   // Test 17 (Track 2 Task 2): delayed originalChrome capture, Off-mode host palette, !full overlay, hover/artifact/bubble CSS
@@ -1267,7 +1278,8 @@ async function runTrack2AsyncTests() {
         { senderFrame: { url: 'https://127.0.0.1:43210/', parent: null }, sender: { mainFrame: {} } },
         { senderFrame: mainFrameObj, sender: { mainFrame: mainFrameObj, getType: () => 'webview' } },
         { senderFrame: { url: 'https://evil.example/', parent: null }, sender: { mainFrame: mainFrameObj } },
-        { senderFrame: { url: 'http://127.0.0.1:43210/', parent: null }, sender: { mainFrame: mainFrameObj } }
+        { senderFrame: { url: 'http://localhost:43210/', parent: null }, sender: { mainFrame: mainFrameObj } },
+        { senderFrame: { url: 'http://127.0.0.1.evil.example:43210/', parent: null }, sender: { mainFrame: mainFrameObj } }
       ];
       for (const ev of untrustedEvents) {
         assert.throws(() => getFn(ev), /Unsupported wallpaper origin/, 'get must reject untrusted frame/webview/origin');
@@ -1280,6 +1292,10 @@ async function runTrack2AsyncTests() {
       }
 
       assert.deepStrictEqual(getFn(goodEvent), {}, 'Initial get with missing userData dir must return empty object');
+      // Antigravity 2.41 serves the Hub UI over plain http on loopback; older builds used https.
+      const httpFrame = { url: 'http://127.0.0.1:43210/', parent: null };
+      const httpEvent = { senderFrame: httpFrame, sender: { mainFrame: httpFrame, getType: () => 'window' } };
+      assert.doesNotThrow(() => getFn(httpEvent), 'get must accept the http loopback Hub origin');
       saveFn(goodEvent, { 'asciiWallpaperPreferences.v1': validPayload({ theme: 'off' }) });
       const savedOff = getFn(goodEvent);
       assert(JSON.parse(savedOff['asciiWallpaperPreferences.v1']).theme === 'off', 'Valid off preference must persist across missing userData dir');
@@ -2106,6 +2122,41 @@ async function runTrack2AsyncTests() {
     const ps1Src = fs.readFileSync(path.join(rootDir, 'install.ps1'), 'utf8');
     assert(ps1Src.includes('Remove-Item Env:ASCII_WALLPAPERS_ACTION'), 'install.ps1 must clear ASCII_WALLPAPERS_ACTION after reading it');
     assert(ps1Src.includes('& $nodeExe @nodeArgs | Out-Host'), 'install.ps1 must pipe node output to Out-Host so Invoke-WallpaperInstaller does not swallow it');
+  }
+
+  // Test 31: every button in Antigravity's pane toolbar (e.g. "Open IDE") belongs to the native cluster, so Themes never covers it.
+  {
+    const titlebar = (sidePanelOpen) => createUiHarness(false, {
+      innerWidth: 1668,
+      setup: ({ document, makeEl }) => {
+        const add = (parent, tag, testid, left, width, top = 11, height = 28) => {
+          const el = makeEl(tag);
+          el.setAttribute('data-testid', testid);
+          el._rect = { left, top, width, height, right: left + width, bottom: top + height };
+          parent.append(el);
+          return el;
+        };
+        const x = sidePanelOpen ? 1039 : 1427;
+        const tools = add(document.body, 'div', 'pane-titlebar-toolbar', x, sidePanelOpen ? 113 : 241);
+        add(tools, 'button', 'titlebar-more-actions', x, 28);
+        add(tools, 'button', 'open-editor-empty', x + 32, 73);
+        if (sidePanelOpen) {
+          add(document.body, 'div', 'side-panel-drag-spacer', 1159, 337, 4, 41);
+          add(document.body, 'button', 'toggle-maximize-pane', 1504, 28);
+        }
+        add(document.body, 'button', 'toggle-aux-sidebar', 1536, 28);
+        add(document.body, 'div', 'window-controls-reserve', 1564, 104, 0, 46);
+      }
+    });
+    const right = ui => ui.getHost().shadowRoot.querySelector('.trigger').style.right;
+    const closed = titlebar(false);
+    await flushMicro();
+    assert.strictEqual(right(closed), (1668 - 1427 + 6) + 'px', 'Themes must sit left of the Open IDE cluster when the side panel is closed');
+    closed.window.__agyAsciiDispose();
+    const opened = titlebar(true);
+    await flushMicro();
+    assert.strictEqual(right(opened), (1668 - 1504 + 6) + 'px', 'A toolbar left of the side panel header must not move Themes');
+    opened.window.__agyAsciiDispose();
   }
 
   console.log('Tests passed.');

@@ -334,8 +334,8 @@ function syncWatcherBundle(archive,sourceDir=__dirname){
  const dir=watcherDir();
  if(!dir||!fs.existsSync(dir))return false;
  for(const f of WATCHER_MOD_FILES){
-  const src=path.join(sourceDir,f);
-  if(fs.existsSync(src))fs.copyFileSync(src,path.join(dir,f));
+  const src=path.join(sourceDir,f),dst=path.join(dir,f);
+  if(fs.existsSync(src)&&path.resolve(src)!==path.resolve(dst))fs.copyFileSync(src,dst);
  }
  fs.writeFileSync(path.join(dir,'watch-reinstall.cjs'),buildWatchScript(),'utf8');
  fs.writeFileSync(path.join(dir,'config.json'),JSON.stringify({archive,updatedAt:new Date().toISOString()},null,2),'utf8');

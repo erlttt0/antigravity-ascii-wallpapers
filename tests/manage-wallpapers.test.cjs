@@ -649,11 +649,12 @@ function createUiHarness(initialHidden = false, opts = {}) {
   };
   if (opts.setup) opts.setup({ document, root, shell, topBar, sheet, darkExisting, makeEl });
   const computedFn = opts.getComputedStyle || (() => ({ getPropertyValue: () => '' }));
-  const useElectron = Boolean(opts.useElectron || opts.getPrefs || opts.savePrefs);
+  const useElectron = Boolean(opts.useElectron || opts.getPrefs || opts.savePrefs || opts.ipcInvoke);
   const ipcRenderer = {
     invoke: (ch, payload) => {
       if (ch === 'ascii-wallpapers:get') return opts.getPrefs ? opts.getPrefs() : Promise.resolve({ 'asciiWallpaperPreferences.v1': store['asciiWallpaperPreferences.v1'] });
       if (ch === 'ascii-wallpapers:save') return opts.savePrefs ? opts.savePrefs(payload) : Promise.resolve(true);
+      if (opts.ipcInvoke) return opts.ipcInvoke(ch, payload);
       return Promise.resolve(null);
     }
   };
@@ -2157,6 +2158,264 @@ async function runTrack2AsyncTests() {
     await flushMicro();
     assert.strictEqual(right(opened), (1668 - 1504 + 6) + 'px', 'A toolbar left of the side panel header must not move Themes');
     opened.window.__agyAsciiDispose();
+  }
+
+  // Test 32: Antigravity 2.42.0 built-in browser [data-browser-hole] cutout clears html, side panel, and canvas clipPath
+  {
+    let holeEl = null, sidePanel = null;
+    const uiHole = createUiHarness(false, {
+      innerWidth: 1280,
+      innerHeight: 720,
+      setup: ({ document, makeEl }) => {
+        sidePanel = makeEl('div');
+        sidePanel.setAttribute('data-side-panel-body', '');
+        holeEl = makeEl('div');
+        holeEl.setAttribute('data-browser-hole', 'true');
+        holeEl._rect = { left: 700, top: 80, width: 560, height: 620, right: 1260, bottom: 700 };
+        sidePanel.append(holeEl);
+        document.body.append(sidePanel);
+      }
+    });
+    await flushMicro();
+    assert.strictEqual(uiHole.document.documentElement.dataset.awBrowserHole, '1', 'Active [data-browser-hole] must set data-aw-browser-hole on documentElement');
+    assert.strictEqual(sidePanel.getAttribute('data-aw-has-hole'), '', 'Containing [data-side-panel-body] must receive data-aw-has-hole');
+    const holeCanvas = uiHole.document.body.querySelector('#agy-ascii-scene') || uiHole.shell.querySelector('#agy-ascii-scene');
+    assert(holeCanvas, 'Wallpaper canvas must exist');
+    assert(
+      holeCanvas.style.clipPath.includes('polygon(evenodd,') &&
+      holeCanvas.style.clipPath.includes('700px 80px') &&
+      holeCanvas.style.clipPath.includes('1260px 700px'),
+      `Canvas clipPath must punch out [data-browser-hole] bounds (got: ${holeCanvas.style.clipPath})`
+    );
+    const cssHole = uiHole.document.getElementById('agy-ascii-style').textContent;
+    assert(cssHole.includes('html[data-aw-theme][data-aw-browser-hole]'), 'CSS must make html transparent while [data-browser-hole] is active');
+    assert(cssHole.includes('[data-side-panel-body][data-aw-has-hole]'), 'CSS must make side panel transparent while [data-browser-hole] is active');
+
+    holeEl.setAttribute('data-browser-hole', 'false');
+    uiHole.triggerResize();
+    uiHole.flushRaf(150);
+    await flushMicro();
+    assert.strictEqual(uiHole.document.documentElement.dataset.awBrowserHole, undefined, 'Inactive [data-browser-hole="false"] must clear data-aw-browser-hole');
+    assert.strictEqual(sidePanel.getAttribute('data-aw-has-hole'), null, 'Inactive hole must remove data-aw-has-hole from side panel');
+    assert.strictEqual(holeCanvas.style.clipPath, '', 'Inactive hole must clear canvas clipPath');
+    uiHole.window.__agyAsciiDispose();
+  }
+
+  // Test 33: Antigravity 2.42.0 Acrylic Glass 3-layer WCV transparency guard
+  {
+    const mainSrc = fs.readFileSync(path.join(rootDir, 'wallpapers-main.js'), 'utf8');
+    assert(
+      mainSrc.includes('function guardSurfaceBg(') &&
+      mainSrc.includes('function enforceAcrylicTransparency(') &&
+      mainSrc.includes('function restoreSurfaceBg('),
+      'wallpapers-main.js must define guardSurfaceBg, enforceAcrylicTransparency, and restoreSurfaceBg'
+    );
+
+    const acrylicHandlers = new Map();
+    let winBg = '#131313', hubBg = '#131313';
+    const hubView = {
+      webContents: { isDestroyed: () => false, getURL: () => 'http://127.0.0.1:43210/' },
+      setBackgroundColor(c) { hubBg = c; },
+      children: []
+    };
+    const fakeWin = {
+      isDestroyed: () => false,
+      isFocused: () => true,
+      on() {},
+      setBackgroundColor(c) { winBg = c; },
+      setBackgroundMaterial() {},
+      getNativeWindowHandle: () => Buffer.alloc(8),
+      contentView: { children: [hubView] }
+    };
+    const fakeElectron = {
+      app: { getPath: () => os.tmpdir(), on() {}, whenReady: () => Promise.resolve() },
+      ipcMain: { handle(name, fn) { acrylicHandlers.set(name, fn); } },
+      BrowserWindow: { fromWebContents: () => fakeWin, getAllWindows: () => [fakeWin] },
+      BaseWindow: { fromWebContents: () => fakeWin, getAllWindows: () => [fakeWin] }
+    };
+    const mockReq = (id) => {
+      if (id === 'electron') return fakeElectron;
+      if (id === 'child_process') return { spawn: () => ({ on() {}, stdout: { on() {} } }), execFile: (_a, _b, _c, cb) => cb?.(), execFileSync: () => {} };
+      return require(id);
+    };
+    new Function('require', mainSrc)(mockReq);
+    const acrylicFn = acrylicHandlers.get('agy-window:acrylic');
+    assert.strictEqual(typeof acrylicFn, 'function', 'agy-window:acrylic handler must be registered');
+
+    acrylicFn({ sender: hubView.webContents }, true);
+    assert.strictEqual(winBg, '#00000000', 'Enabling Acrylic must make BaseWindow transparent');
+    assert.strictEqual(hubBg, '#00000000', 'Enabling Acrylic must make hubView transparent');
+
+    // Simulate Antigravity 2.42.0 wcv:set-theme-color and setHubSurfaceTransparent(win, false)
+    fakeWin.setBackgroundColor('#131313');
+    hubView.setBackgroundColor('#131313');
+    assert.strictEqual(winBg, '#00000000', 'BaseWindow must stay transparent while Acrylic is enabled');
+    assert.strictEqual(hubBg, '#00000000', 'hubView must stay transparent while Acrylic is enabled');
+
+    acrylicFn({ sender: hubView.webContents }, false);
+    assert.strictEqual(winBg, '#131313', 'Disabling Acrylic must restore BaseWindow opaque background');
+    assert.strictEqual(hubBg, '#131313', 'Disabling Acrylic must restore hubView opaque background');
+  }
+
+  // Test 34: Manual "Check for updates" button in Themes sidebar and Settings -> Updates
+  {
+    const mainSrc = fs.readFileSync(path.join(rootDir, 'wallpapers-main.js'), 'utf8');
+    const sliderSrc = fs.readFileSync(path.join(rootDir, 'model-slider.js'), 'utf8');
+    assert(mainSrc.includes("state:force?'error':'idle'"), 'wallpapers-main.js must return state: "error" when a manual update check fails');
+    assert(
+      sliderSrc.includes("intro: 'updates'") &&
+      sliderSrc.includes('function renderUpdatesSection(') &&
+      sliderSrc.includes('Check for updates') &&
+      sliderSrc.includes('window.__agyWallpaperUpdates'),
+      'model-slider.js must render the Check for updates section in Settings -> Updates'
+    );
+
+    let checkCalls = 0, applyCalls = 0, nextCheckResult = { state: 'up-to-date', version: '1.3.3', notes: '', currentVersion: '1.3.3' };
+    const uiUpd = createUiHarness(false, {
+      useElectron: true,
+      ipcInvoke: (ch) => {
+        if (ch === 'ascii-wallpapers:update-status') return Promise.resolve({ state: 'idle', version: '', notes: '', currentVersion: '1.3.3' });
+        if (ch === 'ascii-wallpapers:check-update') { checkCalls++; return Promise.resolve(nextCheckResult); }
+        if (ch === 'ascii-wallpapers:apply-update') { applyCalls++; return Promise.resolve(true); }
+        return Promise.resolve({});
+      }
+    });
+    await flushMicro();
+    const sr = uiUpd.getHost().shadowRoot;
+    const chkBtn = sr.querySelector('.update-check');
+    const bar = sr.querySelector('.update-bar');
+    const barText = bar.querySelector('span');
+    const barBtn = bar.querySelector('.update-btn');
+    assert(chkBtn && !chkBtn.hidden, 'Themes sidebar must show the Check for updates button when native IPC is available');
+    assert(uiUpd.window.__agyWallpaperUpdates && uiUpd.window.__agyWallpaperUpdates.available(), 'ascii-wallpapers must expose window.__agyWallpaperUpdates');
+
+    // 1. Manual check returning up-to-date
+    chkBtn.dispatchEvent({ type: 'click' });
+    await flushMicro();
+    assert.strictEqual(checkCalls, 1, 'Clicking .update-check must invoke ascii-wallpapers:check-update');
+    assert.strictEqual(bar.hidden, false, 'Manual up-to-date check must show feedback in .update-bar');
+    assert(barText.textContent.includes('Up to date') && barText.textContent.includes('1.3.3'), `Expected up-to-date notice, got: ${barText.textContent}`);
+    assert.strictEqual(barBtn.hidden, true, 'Update & Restart button must stay hidden when already up to date');
+
+    // 2. Manual check returning ready update
+    nextCheckResult = { state: 'ready', version: '1.4.0', notes: 'New themes', currentVersion: '1.3.3' };
+    const events = [];
+    const unsub = uiUpd.window.__agyWallpaperUpdates.subscribe((s) => events.push(s.state));
+    chkBtn.dispatchEvent({ type: 'click' });
+    await flushMicro();
+    assert.strictEqual(checkCalls, 2);
+    assert.strictEqual(bar.hidden, false);
+    assert(barText.textContent.includes('v1.4.0 ready'), `Expected ready notice, got: ${barText.textContent}`);
+    assert.strictEqual(barBtn.hidden, false, 'Update & Restart button must be shown when an update is ready');
+    assert(events.includes('checking') && events.includes('ready'), 'Subscribers must receive checking and ready transitions');
+    unsub();
+
+    // 3. Apply update calls IPC
+    barBtn.dispatchEvent({ type: 'click' });
+    await flushMicro();
+    assert.strictEqual(applyCalls, 1, 'Clicking Update & Restart must invoke ascii-wallpapers:apply-update');
+
+    uiUpd.window.__agyAsciiDispose();
+    assert.strictEqual(uiUpd.window.__agyWallpaperUpdates, undefined, 'dispose() must clean up window.__agyWallpaperUpdates');
+  }
+
+  // Test 35: Minimalist floating conversation switcher replaces the radial arc SVG with smooth gliding highlight & sort pill
+  {
+    const sliderSrc = fs.readFileSync(path.join(rootDir, 'model-slider.js'), 'utf8');
+    assert(!sliderSrc.includes('svg.dial') && !sliderSrc.includes('rdArcPath'), 'Old radial arc SVG must be removed');
+    assert(
+      sliderSrc.includes("class=\"hl\"") &&
+      sliderSrc.includes("class=\"srt-pill\"") &&
+      sliderSrc.includes('function rdMoveSortPill(') &&
+      sliderSrc.includes('function rdUpdateMasks(') &&
+      sliderSrc.includes('translate3d(-14px,0,0) scale(.965)'),
+      'Minimalist conversation switcher must include gliding highlight pill, animated sort pill, scroll edge masks, and smooth slide-in transform'
+    );
+  }
+
+  // Test 36: Extras settings (power tools, clean start, welcome seen) persist in userData via IPC across port changes
+  {
+    const mainSource = fs.readFileSync(path.join(rootDir, 'wallpapers-main.js'), 'utf8');
+    const sliderSrc = fs.readFileSync(path.join(rootDir, 'model-slider.js'), 'utf8');
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-extras-'));
+    try {
+      const handlers = {};
+      const mockElectron = {
+        app: { getPath: () => tmpRoot },
+        ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }
+      };
+      const fakeReq = id => (id === 'electron' ? mockElectron : id === 'fs' ? fs : id === 'path' ? path : require(id));
+      new Function('require', mainSource)(fakeReq);
+
+      const getFn = handlers['ascii-wallpapers:get'];
+      const saveFn = handlers['ascii-wallpapers:save'];
+      const extrasFn = handlers['ascii-wallpapers:extras-save'];
+      assert(typeof extrasFn === 'function', 'ascii-wallpapers:extras-save handler must be registered');
+
+      const httpFrame = { url: 'http://127.0.0.1:54321/', parent: null };
+      const okEv = { senderFrame: httpFrame, sender: { mainFrame: httpFrame, getType: () => 'window' } };
+      const badEv = { senderFrame: { url: 'https://evil.example/', parent: null }, sender: { mainFrame: httpFrame, getType: () => 'window' } };
+
+      assert.throws(() => extrasFn(badEv, { 'agyCleanStart.enabled.v1': '0' }), /Unsupported wallpaper origin/);
+      assert.throws(() => extrasFn(okEv, {}), /Invalid wallpaper extras/);
+      assert.throws(() => extrasFn(okEv, { unknownKey: '1' }), /Invalid wallpaper extras/);
+      assert.throws(() => extrasFn(okEv, { 'agyCleanStart.enabled.v1': 'yes' }), /Invalid wallpaper extras/);
+      assert.throws(() => extrasFn(okEv, { 'agyPowerTools.v1': JSON.stringify({ chatWidth: 'huge' }) }), /Invalid wallpaper extras/);
+      assert.throws(() => extrasFn(okEv, { 'agyPowerTools.v1': JSON.stringify({ fontScale: 200 }) }), /Invalid wallpaper extras/);
+      assert.throws(() => extrasFn(okEv, { 'agyPowerTools.v1': JSON.stringify({ acrylicColor: 'red' }) }), /Invalid wallpaper extras/);
+
+      saveFn(okEv, {
+        'asciiWallpaperPreferences.v1': JSON.stringify({ theme: 'jelly', intensity: 90, paused: false })
+      });
+      extrasFn(okEv, {
+        'agyPowerTools.v1': JSON.stringify({
+          chatWidth: 'wide',
+          bgMask: 'always',
+          perfProfile: 'lite',
+          fontScale: 115,
+          eqGain: 160,
+          eqHoldSec: 5,
+          hoverDrawer: false,
+          dialSort: 'az',
+          hideLogo: true,
+          acrylicColor: '#4dc4ff'
+        }),
+        'agyCleanStart.enabled.v1': '0',
+        'agyWelcomeSeen.v3': '1'
+      });
+
+      // Saving wallpaper prefs again must NOT wipe extras
+      saveFn(okEv, {
+        'asciiWallpaperPreferences.v1': JSON.stringify({ theme: 'aurora', intensity: 85, paused: true })
+      });
+
+      // Saving one extra key must NOT wipe others or wallpaper prefs
+      extrasFn(okEv, { 'agyCleanStart.enabled.v1': '1' });
+
+      const disk = getFn(okEv);
+      assert.strictEqual(JSON.parse(disk['asciiWallpaperPreferences.v1']).theme, 'aurora');
+      assert.strictEqual(disk['agyCleanStart.enabled.v1'], '1');
+      assert.strictEqual(disk['agyWelcomeSeen.v3'], '1');
+      const savedP = JSON.parse(disk['agyPowerTools.v1']);
+      assert.strictEqual(savedP.chatWidth, 'wide');
+      assert.strictEqual(savedP.perfProfile, 'lite');
+      assert.strictEqual(savedP.fontScale, 115);
+      assert.strictEqual(savedP.hoverDrawer, false);
+      assert.strictEqual(savedP.dialSort, 'az');
+      assert.strictEqual(savedP.hideLogo, true);
+      assert.strictEqual(savedP.acrylicColor, '#4dc4ff');
+      assert.deepStrictEqual(fs.readdirSync(tmpRoot), ['ascii-wallpapers-preferences.json'], 'No temp files left behind');
+
+      // model-slider.js must hydrate from IPC and persist changes via IPC even when localStorage is empty
+      assert(
+        sliderSrc.includes("ascii-wallpapers:extras-save") &&
+        sliderSrc.includes("ipc.invoke('ascii-wallpapers:get')") &&
+        sliderSrc.includes('window.__agyCleanStart?.hydrate?.('),
+        'model-slider.js must hydrate and persist extras via Electron IPC'
+      );
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   }
 
   console.log('Tests passed.');

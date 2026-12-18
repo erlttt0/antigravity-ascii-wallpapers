@@ -2028,11 +2028,22 @@
 
     const HIDE_ATTR = 'data-agy-clean-hide';
     const STORAGE_KEY = 'agyCleanStart.enabled.v1';
+    const cleanIpc = typeof electron_1 !== 'undefined' ? electron_1.ipcRenderer : null;
     let enabled = true;
+    let cleanDirty = false;
+    let cleanHadLocal = false;
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved === '0') enabled = false;
+      if (saved === '0' || saved === '1') {
+        cleanHadLocal = true;
+        enabled = saved !== '0';
+      }
     } catch {}
+    function persistCleanStart(val) {
+      const raw = val ? '1' : '0';
+      try { localStorage.setItem(STORAGE_KEY, raw); } catch {}
+      try { cleanIpc?.invoke?.('ascii-wallpapers:extras-save', { [STORAGE_KEY]: raw })?.catch?.(() => {}); } catch {}
+    }
 
     const style = document.createElement('style');
     style.id = 'agy-clean-start-style';
@@ -2244,7 +2255,8 @@
       window.addEventListener('keydown', (e) => {
         if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') {
           enabled = !enabled;
-          try { localStorage.setItem(STORAGE_KEY, enabled ? '1' : '0'); } catch {}
+          cleanDirty = true;
+          persistCleanStart(enabled);
           sync();
         }
       }, true);
@@ -2253,10 +2265,21 @@
     window.__agyCleanStart = {
       setEnabled(v) {
         enabled = !!v;
-        try { localStorage.setItem(STORAGE_KEY, enabled ? '1' : '0'); } catch {}
+        cleanDirty = true;
+        persistCleanStart(enabled);
         sync();
       },
       isEnabled() { return enabled; },
+      hydrate(raw) {
+        if (cleanDirty) return;
+        if (raw === '0' || raw === '1') {
+          enabled = raw !== '0';
+          try { localStorage.setItem(STORAGE_KEY, raw); } catch {}
+          sync();
+        } else if (cleanHadLocal) {
+          persistCleanStart(enabled);
+        }
+      },
       sync
     };
 
@@ -2273,6 +2296,8 @@
     let acrylicActive = false;
 
     const POWER_KEY = 'agyPowerTools.v1';
+    const CLEAN_KEY = 'agyCleanStart.enabled.v1';
+    const WELCOME_KEY = 'agyWelcomeSeen.v3';
     const powerDefaults = {
       chatWidth: 'normal', // 'normal' | 'wide' | 'full'
       bgMask: 'chat',      // 'off' | 'chat' | 'always'
@@ -2286,13 +2311,72 @@
       acrylicColor: '#8cd96c'
     };
     let powerPrefs = { ...powerDefaults };
+    let powerDirty = false, powerHadLocal = false;
+    let welcomeSeen = false, welcomeDirty = false, welcomeHadLocal = false;
     try {
       const savedP = JSON.parse(localStorage.getItem(POWER_KEY) || 'null');
-      if (savedP && typeof savedP === 'object') powerPrefs = { ...powerDefaults, ...savedP };
+      if (savedP && typeof savedP === 'object') {
+        powerHadLocal = true;
+        powerPrefs = { ...powerDefaults, ...savedP };
+      }
     } catch {}
-    function savePowerPrefs() {
-      try { localStorage.setItem(POWER_KEY, JSON.stringify(powerPrefs)); } catch {}
+    try {
+      if (localStorage.getItem(WELCOME_KEY) === '1') {
+        welcomeHadLocal = true;
+        welcomeSeen = true;
+      }
+    } catch {}
+    function persistExtra(patch) {
+      try { ipc?.invoke?.('ascii-wallpapers:extras-save', patch)?.catch?.(() => {}); } catch {}
     }
+    function savePowerPrefs(markDirty = true) {
+      if (markDirty) powerDirty = true;
+      const raw = JSON.stringify(powerPrefs);
+      try { localStorage.setItem(POWER_KEY, raw); } catch {}
+      persistExtra({ [POWER_KEY]: raw });
+    }
+    function saveWelcomeSeen() {
+      welcomeDirty = true;
+      welcomeSeen = true;
+      try { localStorage.setItem(WELCOME_KEY, '1'); } catch {}
+      persistExtra({ [WELCOME_KEY]: '1' });
+    }
+    const extrasLoaded = (async () => {
+      if (!ipc?.invoke) return;
+      try {
+        const data = await ipc.invoke('ascii-wallpapers:get');
+        if (!data || typeof data !== 'object') return;
+        const migrate = {};
+        if (!powerDirty) {
+          if (typeof data[POWER_KEY] === 'string') {
+            try {
+              const savedP = JSON.parse(data[POWER_KEY]);
+              if (savedP && typeof savedP === 'object' && !Array.isArray(savedP)) {
+                powerPrefs = { ...powerDefaults, ...savedP };
+                try { localStorage.setItem(POWER_KEY, JSON.stringify(powerPrefs)); } catch {}
+              }
+            } catch {}
+          } else if (powerHadLocal) {
+            migrate[POWER_KEY] = JSON.stringify(powerPrefs);
+          }
+        }
+        window.__agyCleanStart?.hydrate?.(data[CLEAN_KEY]);
+        if (!welcomeDirty) {
+          if (data[WELCOME_KEY] === '1' || data[WELCOME_KEY] === '0') {
+            welcomeSeen = data[WELCOME_KEY] === '1';
+            try { localStorage.setItem(WELCOME_KEY, data[WELCOME_KEY]); } catch {}
+          } else if (welcomeHadLocal) {
+            migrate[WELCOME_KEY] = '1';
+          }
+        }
+        if (Object.keys(migrate).length) persistExtra(migrate);
+        if (document.body) {
+          applyPowerPrefs();
+          renderPowerMenuValues();
+          if (drawerOpen) rdRender(false);
+        }
+      } catch {}
+    })();
 
     function parseHexRgb(hex) {
       const m = String(hex || '#8cd96c').trim().match(/^#?([0-9a-f]{6})$/i);
@@ -2705,22 +2789,8 @@
       }
     }
 
-    // ---- Conversation dial: recent conversations fanned along an arc at the left edge, read like a tuning dial ----
-    const RD = { n: 9, page: 0, items: [], hot: -1, hubHot: false, R: 300, Rl: 190, hubR: 24, reach: 500, W: 560, H: 520, cx: 0, cy: 0, lastWheel: 0, dT: 0.2, t0: 0, count: 0 };
-    const RD_NS = 'http://www.w3.org/2000/svg';
-    function rdF(v) { return Math.round(v * 100) / 100; }
-    function rdEl(tag, attrs, parent) {
-      const el = document.createElementNS(RD_NS, tag);
-      for (const k in attrs) el.setAttribute(k, attrs[k]);
-      if (parent) parent.appendChild(el);
-      return el;
-    }
-    // Angles are measured from the window edge's normal: 0 points straight right, positive goes down.
-    function rdPt(r, t) { return [r * Math.cos(t), r * Math.sin(t)]; }
-    function rdArcPath(r, t0, t1) {
-      const s = rdPt(r, t0), e = rdPt(r, t1);
-      return 'M' + rdF(s[0]) + ' ' + rdF(s[1]) + 'A' + r + ' ' + r + ' 0 ' + (t1 - t0 > Math.PI ? 1 : 0) + ' 1 ' + rdF(e[0]) + ' ' + rdF(e[1]);
-    }
+    // ---- Minimalist floating conversation switcher: slides smoothly from the left edge ----
+    const RD = { items: [], view: [], hot: -1, rect: { left: 10, top: 80, right: 278, bottom: 420 }, closing: false, closeAnimTimer: 0 };
 
     function ensureDrawer() {
       if (drawerHost && drawerHost.isConnected) return;
@@ -2728,115 +2798,138 @@
       drawerHost.id = 'agy-mini-conv-host';
       Object.assign(drawerHost.style, { position: 'fixed', left: '0', top: '0', zIndex: '2147482985', pointerEvents: 'none' });
       drawerShadow = drawerHost.attachShadow({ mode: 'open' });
-      const ease = 'cubic-bezier(.2,.8,.2,1)';
+      const spring = 'cubic-bezier(0.16, 1, 0.3, 1)';
+      const glide = 'cubic-bezier(0.22, 1, 0.36, 1)';
+      const out = 'cubic-bezier(0.4, 0, 1, 1)';
       const fg = (p) => 'color-mix(in srgb,var(--aw-fg,#eef2f6) ' + p + '%,transparent)';
       const acc = (p) => 'color-mix(in srgb,var(--aw-accent,#7cf2b4) ' + p + '%,transparent)';
-      const fade = 'radial-gradient(ellipse var(--fx) 58% at 0 50%,';
+      const bdr = (p) => 'color-mix(in srgb,var(--aw-border,#3a4659) ' + p + '%,transparent)';
       const css = [
         ':host{all:initial;font-family:var(--aw-font,system-ui,-apple-system,sans-serif)}',
         '*{box-sizing:border-box}',
-        '.wrap{position:fixed;left:0;pointer-events:none;color:var(--aw-fg,#eef2f6);-webkit-user-select:none;user-select:none;',
-        '  opacity:0;transition:opacity 140ms ease-in}',
-        '.wrap.open{opacity:1;transition:opacity 180ms ease}',
-        // No panel: a soft falloff behind the text that blends into the wallpaper.
-        '.veil{position:absolute;inset:0;background:' + fade + 'color-mix(in srgb,var(--aw-panel,#12151a) 93%,transparent) 0%,',
-        '  color-mix(in srgb,var(--aw-panel,#12151a) 78%,transparent) 52%,transparent 100%);',
-        '  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);',
-        '  -webkit-mask-image:' + fade + '#000 45%,transparent 100%);mask-image:' + fade + '#000 45%,transparent 100%)}',
-        '.hit{position:absolute;inset:0;clip-path:ellipse(var(--reach) 50% at 0 50%);cursor:pointer}',
-        '.wrap.open .hit{pointer-events:auto}',
-        'svg.dial{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}',
-        '.arc{fill:none;stroke:' + fg(18) + ';stroke-width:1}',
-        '.tk{stroke:' + fg(13) + ';stroke-width:1}',
-        '.tk.it{stroke:' + fg(34) + ';transition:stroke 160ms ease}',
-        '.tk.it.hot{stroke:var(--aw-accent,#7cf2b4)}',
-        '.needle{transform-box:view-box;transform-origin:0 0;transition:transform 320ms ' + ease + ',opacity 160ms ease;opacity:0}',
-        '.needle line{stroke:var(--aw-accent,#7cf2b4);stroke-width:1.25;stroke-linecap:round}',
-        '.needle circle{fill:var(--aw-accent,#7cf2b4)}',
-        '.labels{position:absolute;inset:0}',
-        '.it{position:absolute;left:0;top:0;display:flex;align-items:baseline;gap:10px;white-space:nowrap;',
-        '  transform:translate(var(--x),var(--y)) translateY(-50%) translateX(var(--nx,0px));opacity:var(--o,.6);',
-        '  transition:opacity 180ms ease,transform 260ms ' + ease + '}',
-        '.wrap.open .it{animation:rdIn 260ms ' + ease + ' backwards;animation-delay:var(--d)}',
-        '@keyframes rdIn{from{opacity:0;transform:translate(var(--x),var(--y)) translateY(-50%) translateX(calc(var(--dir,1) * -10px))}}',
-        '.ix{font-size:10.5px;font-weight:600;line-height:1;letter-spacing:.02em;color:' + fg(40) + ';font-variant-numeric:tabular-nums;transition:color 160ms ease}',
-        '.tt{font-size:13px;line-height:1.2;font-weight:450;letter-spacing:-.005em;max-width:var(--mw,250px);overflow:hidden;text-overflow:ellipsis;',
-        '  transition:max-width 300ms ' + ease + '}',
-        '.now{font-size:10.5px;font-weight:600;line-height:1;color:' + acc(85) + '}',
-        '.it.hot .tt{font-weight:600;--mw:460px}',
-        '.it.hot .ix,.it.active .ix{color:var(--aw-accent,#7cf2b4)}',
-        '.hub{position:absolute;left:calc(var(--hr) * -1);top:50%;width:calc(var(--hr) * 2);height:calc(var(--hr) * 2);',
-        '  margin-top:calc(var(--hr) * -1);border-radius:50%;display:grid;place-items:center;padding-left:var(--hr);',
-        '  background:var(--aw-panel,#12151a);box-shadow:inset 0 0 0 1px ' + fg(14) + ';color:' + fg(70) + ';',
-        '  transition:color 160ms ease,box-shadow 160ms ease}',
-        '.hub svg{width:13px;height:13px;transition:transform 260ms ' + ease + '}',
-        '.wrap.hub-hot .hub{color:var(--aw-accent,#7cf2b4);box-shadow:inset 0 0 0 1px ' + acc(60) + '}',
-        '.wrap.hub-hot .hub svg{transform:rotate(90deg)}',
-        '.newtip{position:absolute;left:calc(var(--hr) + 12px);top:50%;transform:translateY(-50%) translateX(-4px);opacity:0;',
-        '  font-size:11.5px;font-weight:600;line-height:1;color:var(--aw-accent,#7cf2b4);transition:opacity 140ms ease,transform 220ms ' + ease + '}',
-        '.wrap.hub-hot .newtip{opacity:1;transform:translateY(-50%)}',
-        '.foot{position:absolute;left:0;top:0;display:flex;gap:18px;align-items:center;transform:translate(var(--x),var(--y)) translateY(-50%);',
-        '  font-size:11.5px;font-weight:500;line-height:1;color:' + fg(40) + ';font-variant-numeric:tabular-nums}',
-        // Sort control: plain words, the active one underlined in the accent colour.
-        '.sorts{display:flex;gap:12px}',
-        '.srt{all:unset;cursor:pointer;padding:3px 0;color:' + fg(42) + ';box-shadow:inset 0 -1px 0 transparent;transition:color 160ms ease,box-shadow 160ms ease}',
-        '.wrap.open .srt{pointer-events:auto}',
-        '.srt:hover{color:' + fg(80) + '}',
-        '.srt.on{color:var(--aw-fg,#eef2f6);box-shadow:inset 0 -1px 0 var(--aw-accent,#7cf2b4)}',
-        '.set{all:unset;cursor:pointer;color:' + fg(45) + ';transition:color 160ms ease}',
-        '.wrap.open .set{pointer-events:auto}',
-        '.set:hover{color:var(--aw-fg,#eef2f6)}',
-        '@media (prefers-reduced-motion:reduce){.wrap.open .it{animation:none}.it,.needle,.tt{transition:none}}'
+        'button{all:unset;cursor:pointer;font:inherit;color:inherit}',
+        '.wrap{position:fixed;left:10px;width:268px;max-height:min(460px,calc(100vh - 64px));display:flex;flex-direction:column;',
+        '  border-radius:16px;padding:8px;color:var(--aw-fg,#eef2f6);-webkit-user-select:none;user-select:none;',
+        '  background:color-mix(in srgb,var(--aw-panel,#12151a) 84%,transparent);',
+        '  backdrop-filter:blur(22px) saturate(145%);-webkit-backdrop-filter:blur(22px) saturate(145%);',
+        '  border:1px solid ' + bdr(52) + ';',
+        '  box-shadow:inset 0 1px 0 ' + fg(9) + ',0 18px 48px rgba(0,0,0,.38),0 2px 8px rgba(0,0,0,.18);',
+        '  pointer-events:none;opacity:0;visibility:hidden;transform-origin:0 50%;',
+        '  transform:translate3d(-14px,0,0) scale(.965);',
+        '  transition:opacity 180ms ' + out + ',transform 180ms ' + out + ',visibility 0s linear 180ms;',
+        '  will-change:transform,opacity}',
+        '.wrap.open{opacity:1;visibility:visible;pointer-events:auto;transform:translate3d(0,0,0) scale(1);',
+        '  transition:opacity 240ms ' + spring + ',transform 300ms ' + spring + ',visibility 0s linear 0s}',
+        '.wrap.lite{backdrop-filter:none;-webkit-backdrop-filter:none;background:color-mix(in srgb,var(--aw-panel,#12151a) 96%,transparent)}',
+        // Minimal header
+        '.head{display:flex;align-items:center;gap:6px;padding:2px 4px 6px 8px;flex:none}',
+        '.title{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:' + fg(48) + '}',
+        '.sp{flex:1}',
+        '.icon-btn{display:grid;place-items:center;width:24px;height:24px;border-radius:7px;color:' + fg(58) + ';',
+        '  transition:background 140ms ease,color 140ms ease,transform 160ms ' + spring + '}',
+        '.icon-btn:hover{background:' + fg(9) + ';color:var(--aw-fg,#eef2f6)}',
+        '.icon-btn:active{transform:scale(.92)}',
+        '.icon-btn.new svg{transition:transform 260ms ' + spring + '}',
+        '.icon-btn.new:hover{color:var(--aw-accent,#7cf2b4);background:' + acc(12) + '}',
+        '.icon-btn.new:hover svg{transform:rotate(90deg)}',
+        '.icon-btn:focus-visible{outline:2px solid var(--aw-accent,#7cf2b4);outline-offset:1px}',
+        '.icon-btn svg{width:13px;height:13px;display:block}',
+        // Scrollable list with soft edge mask & gliding highlight pill
+        '.viewport{position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;padding:2px 0}',
+        '.viewport::-webkit-scrollbar{width:0;height:0}',
+        '.viewport.mask-t{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 18px,#000 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 18px,#000 100%)}',
+        '.viewport.mask-b{-webkit-mask-image:linear-gradient(to bottom,#000 0,#000 calc(100% - 18px),transparent 100%);mask-image:linear-gradient(to bottom,#000 0,#000 calc(100% - 18px),transparent 100%)}',
+        '.viewport.mask-t.mask-b{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%)}',
+        '.list-wrap{position:relative;display:flex;flex-direction:column}',
+        '.hl{position:absolute;left:0;right:0;top:0;height:34px;border-radius:9px;pointer-events:none;',
+        '  background:' + fg(8) + ';box-shadow:inset 0 0 0 1px ' + fg(6) + ';',
+        '  opacity:0;transform:translate3d(0,0,0);',
+        '  transition:transform 210ms ' + glide + ',opacity 140ms ease}',
+        '.hl.on{opacity:1}',
+        '.it{position:relative;z-index:1;display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:9px;',
+        '  text-align:left;width:100%;color:' + fg(74) + ';',
+        '  transition:color 150ms ease,transform 160ms ' + spring + '}',
+        '.it:active{transform:scale(.985)}',
+        '.it.hot,.it:focus-visible{color:var(--aw-fg,#eef2f6);outline:none}',
+        '.it.active{color:var(--aw-fg,#eef2f6)}',
+        '.wrap.open .it.stagger{animation:mcIn 280ms ' + spring + ' backwards;animation-delay:var(--d,0ms)}',
+        '@keyframes mcIn{from{opacity:0;transform:translate3d(-7px,0,0)}to{opacity:1;transform:translate3d(0,0,0)}}',
+        '.dot{width:5px;height:5px;border-radius:50%;flex:none;background:transparent;',
+        '  transition:background 180ms ease,box-shadow 180ms ease,transform 220ms ' + spring + '}',
+        '.it.active .dot{background:var(--aw-accent,#7cf2b4);box-shadow:0 0 0 3px ' + acc(18) + '}',
+        '.it.hot .dot{transform:scale(1.2)}',
+        '.it.hot:not(.active) .dot{background:' + fg(32) + '}',
+        '.tt{flex:1;min-width:0;font-size:12.5px;line-height:1.25;font-weight:450;letter-spacing:-.006em;',
+        '  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.it.active .tt{font-weight:560}',
+        '.empty{padding:18px 10px;text-align:center;font-size:12px;color:' + fg(42) + '}',
+        // Whisper-quiet footer
+        '.foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 4px 2px;margin-top:4px;',
+        '  border-top:1px solid ' + fg(7) + ';flex:none}',
+        '.sorts{position:relative;display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:8px;background:' + fg(4) + '}',
+        '.srt-pill{position:absolute;top:2px;bottom:2px;left:2px;border-radius:6px;pointer-events:none;',
+        '  background:' + fg(11) + ';box-shadow:inset 0 1px 0 ' + fg(8) + ',0 1px 2px rgba(0,0,0,.18);',
+        '  transition:transform 260ms ' + spring + ',width 260ms ' + spring + ',opacity 140ms ease}',
+        '.srt{position:relative;z-index:1;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:500;line-height:1.2;',
+        '  color:' + fg(48) + ';transition:color 150ms ease}',
+        '.srt:hover{color:' + fg(82) + '}',
+        '.srt.on{color:var(--aw-fg,#eef2f6)}',
+        '.cnt{font-size:11px;font-weight:500;color:' + fg(38) + ';font-variant-numeric:tabular-nums;padding-right:4px}',
+        '@media (prefers-reduced-motion:reduce){.wrap,.hl,.it,.srt-pill,.icon-btn,.dot{transition:none!important;animation:none!important}}'
       ].join(' ');
-      const plus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+      const plus = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>';
+      const gear = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M13.1 9.9a1.1 1.1 0 0 0 .2 1.2l.04.04a1.3 1.3 0 1 1-1.84 1.84l-.04-.04a1.1 1.1 0 0 0-1.2-.2 1.1 1.1 0 0 0-.66 1V14a1.3 1.3 0 1 1-2.6 0v-.06a1.1 1.1 0 0 0-.72-1 1.1 1.1 0 0 0-1.2.2l-.04.04a1.3 1.3 0 1 1-1.84-1.84l.04-.04a1.1 1.1 0 0 0 .2-1.2 1.1 1.1 0 0 0-1-.66H2a1.3 1.3 0 1 1 0-2.6h.06a1.1 1.1 0 0 0 1-.72 1.1 1.1 0 0 0-.2-1.2l-.04-.04a1.3 1.3 0 1 1 1.84-1.84l.04.04a1.1 1.1 0 0 0 1.2.2h.05a1.1 1.1 0 0 0 .66-1V2a1.3 1.3 0 1 1 2.6 0v.06a1.1 1.1 0 0 0 .66 1 1.1 1.1 0 0 0 1.2-.2l.04-.04a1.3 1.3 0 1 1 1.84 1.84l-.04.04a1.1 1.1 0 0 0-.2 1.2v.05a1.1 1.1 0 0 0 1 .66H14a1.3 1.3 0 1 1 0 2.6h-.06a1.1 1.1 0 0 0-1 .66Z"/></svg>';
       drawerShadow.innerHTML = '<style>' + css + '</style>' +
         '<div class="wrap" part="wrap" role="menu" aria-label="Conversations">' +
-        '<div class="veil"></div>' +
-        '<svg class="dial" aria-hidden="true"><g class="ticks"></g><path class="arc"/><g class="needle"><line/><circle r="2.5"/></g></svg>' +
-        '<div class="labels"></div>' +
-        '<div class="hub" title="New conversation">' + plus + '</div><span class="newtip">New chat</span>' +
-        '<div class="hit"></div>' +
-        '<div class="foot"><span class="sorts" role="group" aria-label="Sort conversations">' +
-        '<button class="srt" data-s="recent">Recent</button><button class="srt" data-s="oldest">Oldest</button><button class="srt" data-s="az">A\u2013Z</button></span>' +
-        '<span class="page"></span><button class="set" title="Settings (Alt+Shift+S)">Settings</button></div>' +
+        '<div class="head"><span class="title">Chats</span><span class="sp"></span>' +
+        '<button type="button" class="icon-btn new" title="New conversation" aria-label="New conversation">' + plus + '</button>' +
+        '<button type="button" class="icon-btn set" title="Settings (Alt+Shift+S)" aria-label="Conversation settings">' + gear + '</button></div>' +
+        '<div class="viewport"><div class="list-wrap"><div class="hl" aria-hidden="true"></div><div class="labels"></div></div></div>' +
+        '<div class="foot"><div class="sorts" role="group" aria-label="Sort conversations"><div class="srt-pill" aria-hidden="true"></div>' +
+        '<button type="button" class="srt" data-s="recent">Recent</button><button type="button" class="srt" data-s="oldest">Oldest</button><button type="button" class="srt" data-s="az">A\u2013Z</button></div>' +
+        '<span class="cnt"></span></div>' +
         '</div>';
-      const hit = drawerShadow.querySelector('.hit');
+      const wrap = drawerShadow.querySelector('.wrap');
+      const vp = drawerShadow.querySelector('.viewport');
       drawerList = drawerShadow.querySelector('.labels');
-      hit.addEventListener('pointermove', (e) => { rdCancelClose(); rdHitTest(e.clientX, e.clientY); }, { passive: true });
-      hit.addEventListener('pointerleave', () => rdSetHot(-1, false));
-      hit.addEventListener('click', (e) => {
-        rdHitTest(e.clientX, e.clientY);
-        if (RD.hubHot) { rdNewChat(); return; }
-        const c = RD.view[RD.page * RD.n + RD.hot];
-        if (RD.hot >= 0 && c) openConversationByTitle(c.title);
-      });
-      hit.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        const pages = Math.ceil(RD.items.length / RD.n);
-        const now = Date.now();
-        if (pages < 2 || now - RD.lastWheel < 260 || Math.abs(e.deltaY) + Math.abs(e.deltaX) < 4) return;
-        RD.lastWheel = now;
-        const dir = (e.deltaY || e.deltaX) > 0 ? 1 : -1;
-        RD.page = (RD.page + dir + pages) % pages;
-        rdRender(dir);
-        rdHitTest(e.clientX, e.clientY);
-      }, { passive: false });
+      wrap.addEventListener('pointerenter', () => rdCancelClose());
+      wrap.addEventListener('pointerleave', () => { rdSetHot(-1); scheduleCloseDrawer(); });
+      vp.addEventListener('scroll', () => rdUpdateMasks(), { passive: true });
+      drawerShadow.querySelector('.new').addEventListener('click', (e) => { e.stopPropagation(); rdNewChat(); });
+      drawerShadow.querySelector('.set').addEventListener('click', (e) => { e.stopPropagation(); closeDrawer(true); togglePowerMenu(true, 'conversations'); });
       for (const b of drawerShadow.querySelectorAll('.srt')) {
-        b.addEventListener('pointerenter', () => { rdCancelClose(); rdSetHot(-1, false); });
         b.addEventListener('click', (e) => {
           e.stopPropagation();
           if (powerPrefs.dialSort === b.dataset.s) return;
           powerPrefs.dialSort = b.dataset.s;
           savePowerPrefs();
-          RD.page = 0;
-          rdRender(1);
+          rdRender(false);
         });
       }
-      const set = drawerShadow.querySelector('.set');
-      set.addEventListener('pointerenter', () => { rdCancelClose(); rdSetHot(-1, false); });
-      set.addEventListener('click', () => { closeDrawer(true); togglePowerMenu(true, 'conversations'); });
-      window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawerOpen) closeDrawer(true); }, true);
+      window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawerOpen) closeDrawer(false); }, true);
       document.body.appendChild(drawerHost);
+    }
+
+    function rdUpdateMasks() {
+      const vp = drawerShadow?.querySelector('.viewport');
+      if (!vp) return;
+      vp.classList.toggle('mask-t', vp.scrollTop > 4);
+      vp.classList.toggle('mask-b', vp.scrollTop + vp.clientHeight < vp.scrollHeight - 4);
+    }
+
+    function rdMoveSortPill() {
+      const sorts = drawerShadow?.querySelector('.sorts');
+      const pill = drawerShadow?.querySelector('.srt-pill');
+      const active = sorts?.querySelector('.srt.on');
+      if (!sorts || !pill || !active) return;
+      const w = active.offsetWidth, x = active.offsetLeft;
+      if (w > 0) {
+        pill.style.opacity = '1';
+        pill.style.width = w + 'px';
+        pill.style.transform = 'translate3d(' + (x - 2) + 'px,0,0)';
+      } else {
+        pill.style.opacity = '0';
+      }
     }
 
     function rdNewChat() {
@@ -2848,21 +2941,15 @@
 
     function rdLayout(mouseY) {
       const wrap = drawerShadow.querySelector('.wrap');
-      const Rl = Math.max(150, Math.min(200, Math.floor((window.innerHeight - 160) / 2.6)));
-      const dT = 40 / Rl;                                   // ~40px between rows along the arc
-      const half = Rl * Math.sin(((RD.n - 1) / 2 + 1.2) * dT);
-      const reach = Rl + 16 + 330;
-      RD.Rl = Rl; RD.dT = dT; RD.reach = reach; RD.R = reach - 40; RD.hubR = 24;
-      RD.W = reach + 60; RD.H = Math.round(2 * (half + 70));
-      RD.cx = 0;
-      const y = typeof mouseY === 'number' ? mouseY : window.innerHeight / 2;
-      const lo = RD.H / 2 + 34, hi = window.innerHeight - RD.H / 2 - 6;
-      RD.cy = lo > hi ? Math.round(window.innerHeight / 2 + 14) : Math.max(lo, Math.min(hi, y));
-      Object.assign(wrap.style, { top: Math.round(RD.cy - RD.H / 2) + 'px', width: RD.W + 'px', height: RD.H + 'px' });
-      wrap.style.setProperty('--reach', reach + 'px');
-      wrap.style.setProperty('--fx', (reach + 40) + 'px');
-      wrap.style.setProperty('--hr', RD.hubR + 'px');
-      drawerShadow.querySelector('svg.dial').setAttribute('viewBox', '0 ' + (-RD.H / 2) + ' ' + RD.W + ' ' + RD.H);
+      const vh = window.innerHeight || 720;
+      const maxH = Math.min(460, Math.max(200, vh - 64));
+      const estH = Math.min(maxH, Math.max(132, 92 + (RD.items.length || 4) * 34));
+      const targetY = typeof mouseY === 'number' ? mouseY : vh / 2;
+      const top = Math.max(46, Math.min(vh - estH - 14, Math.round(targetY - estH / 2)));
+      wrap.style.top = top + 'px';
+      wrap.style.maxHeight = maxH + 'px';
+      wrap.classList.toggle('lite', window.__agyPerfProfile === 'lite');
+      RD.rect = { left: 10, top, right: 278, bottom: top + estH };
     }
 
     // Recent keeps Antigravity's own order (newest first) unless timestamps are known.
@@ -2874,100 +2961,70 @@
       return byRecent;
     }
 
-    function rdRender(dir) {
-      const svg = drawerShadow.querySelector('svg.dial');
-      const ticks = svg.querySelector('.ticks'), labels = drawerShadow.querySelector('.labels');
-      ticks.textContent = '';
+    function rdRender(animate = true) {
+      const labels = drawerShadow.querySelector('.labels');
+      const vp = drawerShadow.querySelector('.viewport');
+      const keepScroll = animate ? 0 : vp.scrollTop;
       labels.textContent = '';
-      labels.style.setProperty('--dir', dir || 1);
       RD.view = rdSorted(RD.items);
-      const total = RD.view.length, pages = Math.max(1, Math.ceil(total / RD.n));
-      if (RD.page < 0) { const a = RD.view.findIndex((c) => c.active); RD.page = a >= 0 ? Math.floor(a / RD.n) : 0; }
-      RD.page = Math.min(RD.page, pages - 1);
-      RD.hot = -1; RD.hubHot = false;
-      const slice = RD.view.slice(RD.page * RD.n, RD.page * RD.n + RD.n);
-      const Rl = RD.Rl, dT = RD.dT, n = slice.length;
-      RD.t0 = -((Math.max(n, 1) - 1) / 2) * dT;
-      RD.count = n;
-      const tA = RD.t0 - 1.2 * dT, tB = RD.t0 + (Math.max(n, 1) - 1) * dT + 1.2 * dT;
-      svg.querySelector('.arc').setAttribute('d', rdArcPath(Rl, tA, tB));
-      // Bezel: fine ticks outside the arc, longer ones at each conversation.
-      for (let t = tA; t <= tB + 1e-6; t += dT / 4) {
-        const p = rdPt(Rl, t), q = rdPt(Rl + 4, t);
-        rdEl('line', { class: 'tk', x1: rdF(p[0]), y1: rdF(p[1]), x2: rdF(q[0]), y2: rdF(q[1]) }, ticks);
+      RD.hot = -1;
+      const hl = drawerShadow.querySelector('.hl');
+      hl?.classList.remove('on');
+      if (!RD.view.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = 'No conversations yet';
+        labels.appendChild(empty);
+      } else {
+        RD.view.forEach((c, i) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'it' + (c.active ? ' active' : '') + (animate && i < 10 ? ' stagger' : '');
+          btn.dataset.i = String(i);
+          if (animate && i < 10) btn.style.setProperty('--d', (i * 18) + 'ms');
+          btn.setAttribute('role', 'menuitem');
+          const dot = document.createElement('span'); dot.className = 'dot'; dot.setAttribute('aria-hidden', 'true');
+          const tt = document.createElement('span'); tt.className = 'tt'; tt.textContent = c.title || 'Untitled';
+          btn.append(dot, tt);
+          btn.addEventListener('pointerenter', () => { rdCancelClose(); rdSetHot(i); });
+          btn.addEventListener('focus', () => rdSetHot(i));
+          btn.addEventListener('click', (e) => { e.stopPropagation(); openConversationByTitle(c.title); });
+          labels.appendChild(btn);
+        });
       }
-      const H2 = RD.H / 2;
-      slice.forEach((c, i) => {
-        const t = RD.t0 + i * dT, gi = RD.page * RD.n + i;
-        const p = rdPt(Rl - 6, t), q = rdPt(Rl + 8, t);
-        rdEl('line', { class: 'tk it', 'data-i': i, x1: rdF(p[0]), y1: rdF(p[1]), x2: rdF(q[0]), y2: rdF(q[1]) }, ticks);
-        const a = rdPt(Rl + 18, t);
-        const el = document.createElement('div');
-        el.className = 'it' + (c.active ? ' active' : '');
-        el.dataset.i = String(i);
-        el.style.setProperty('--x', rdF(a[0]) + 'px');
-        el.style.setProperty('--y', rdF(H2 + a[1]) + 'px');
-        el.style.setProperty('--o', c.active ? '1' : '.62');
-        el.style.setProperty('--d', (i * 16) + 'ms');
-        const ix = document.createElement('span'); ix.className = 'ix'; ix.textContent = String(gi + 1).padStart(2, '0');
-        const tt = document.createElement('span'); tt.className = 'tt'; tt.textContent = c.title || 'Untitled';
-        el.append(ix, tt);
-        if (c.active) { const now = document.createElement('span'); now.className = 'now'; now.textContent = 'current'; el.append(now); }
-        labels.appendChild(el);
-      });
       const foot = drawerShadow.querySelector('.foot');
-      const tf = RD.t0 + Math.max(n - 1, 0) * dT + (n ? 1.25 : 0.6) * dT, f = rdPt(Rl + 18, tf);
-      foot.style.setProperty('--x', rdF(f[0]) + 'px');
-      foot.style.setProperty('--y', rdF(H2 + f[1]) + 'px');
-      foot.querySelector('.page').textContent = !total ? 'No conversations yet' : pages > 1 ? (RD.page + 1) + ' / ' + pages : '';
-      foot.querySelector('.sorts').style.display = total > 1 ? '' : 'none';
+      foot.querySelector('.cnt').textContent = RD.view.length ? String(RD.view.length) : '';
+      foot.querySelector('.sorts').style.display = RD.view.length > 1 ? '' : 'none';
       for (const b of foot.querySelectorAll('.srt')) b.classList.toggle('on', b.dataset.s === (powerPrefs.dialSort || 'recent'));
-      drawerShadow.querySelector('.wrap').classList.remove('hub-hot');
-      rdPointNeedle();
+      requestAnimationFrame(() => {
+        if (keepScroll) vp.scrollTop = keepScroll;
+        else if (animate) {
+          const activeEl = labels.querySelector('.it.active');
+          if (activeEl && activeEl.offsetTop > vp.clientHeight - 60) {
+            vp.scrollTop = Math.max(0, activeEl.offsetTop - Math.round(vp.clientHeight / 2) + 17);
+          }
+        }
+        rdUpdateMasks();
+        rdMoveSortPill();
+        const r = drawerShadow?.querySelector('.wrap')?.getBoundingClientRect?.();
+        if (r && r.width > 0) RD.rect = r;
+      });
     }
 
-    // Rest position: the needle points at the current conversation, faintly, when it is on this page.
-    function rdPointNeedle() {
-      const needle = drawerShadow.querySelector('.needle');
-      const start = RD.hubR + 6, end = RD.Rl - 8;
-      const line = needle.querySelector('line'), dot = needle.querySelector('circle');
-      line.setAttribute('x1', start); line.setAttribute('y1', 0); line.setAttribute('x2', end); line.setAttribute('y2', 0);
-      dot.setAttribute('cx', end); dot.setAttribute('cy', 0);
-      let i = RD.hot;
-      let o = 1;
-      if (i < 0) {
-        i = (RD.view || []).slice(RD.page * RD.n, RD.page * RD.n + RD.n).findIndex((c) => c.active);
-        o = i < 0 ? 0 : 0.4;
-      }
-      if (RD.hubHot) o = 0;
-      if (i >= 0) needle.style.transform = 'rotate(' + rdF((RD.t0 + i * RD.dT) * 180 / Math.PI) + 'deg)';
-      needle.style.opacity = String(o);
-    }
-
-    function rdHitTest(x, y) {
-      const dx = x - RD.cx, dy = y - RD.cy, d = Math.hypot(dx, dy);
-      if (d <= RD.hubR + 8) { rdSetHot(-1, true); return; }
-      if (!RD.count || dx <= 0 || d > RD.reach + 20) { rdSetHot(-1, false); return; }
-      const t = Math.atan2(dy, dx);
-      const i = Math.round((t - RD.t0) / RD.dT);
-      if (i < 0 || i >= RD.count || Math.abs(t - (RD.t0 + i * RD.dT)) > RD.dT * 0.75) { rdSetHot(-1, false); return; }
-      rdSetHot(i, false);
-    }
-
-    function rdSetHot(idx, hubHot) {
-      if (!drawerShadow || (idx === RD.hot && !!hubHot === RD.hubHot)) return;
-      RD.hot = idx; RD.hubHot = !!hubHot;
-      drawerShadow.querySelector('.wrap').classList.toggle('hub-hot', RD.hubHot);
-      const falloff = [1, 0.74, 0.55, 0.42, 0.34];
+    function rdSetHot(idx) {
+      if (!drawerShadow || idx === RD.hot) return;
+      RD.hot = idx;
+      const hl = drawerShadow.querySelector('.hl');
       for (const el of drawerShadow.querySelectorAll('.it')) {
-        const i = Number(el.dataset.i), k = Math.abs(i - idx);
-        el.classList.toggle('hot', i === idx);
-        if (idx < 0) { el.style.setProperty('--o', el.classList.contains('active') ? '1' : '.62'); el.style.setProperty('--nx', '0px'); continue; }
-        el.style.setProperty('--o', String(falloff[Math.min(k, falloff.length - 1)]));
-        el.style.setProperty('--nx', (k === 0 ? 8 : k === 1 ? 3 : 0) + 'px');
+        const on = Number(el.dataset.i) === idx;
+        el.classList.toggle('hot', on);
+        if (on && hl) {
+          hl.style.transform = 'translate3d(0,' + el.offsetTop + 'px,0)';
+          hl.style.height = el.offsetHeight + 'px';
+          hl.classList.add('on');
+        }
       }
-      for (const tk of drawerShadow.querySelectorAll('.tk.it')) tk.classList.toggle('hot', Number(tk.getAttribute('data-i')) === idx);
-      rdPointNeedle();
+      if (idx < 0 && hl) hl.classList.remove('on');
     }
 
     function findNewChatButton() {
@@ -3016,25 +3073,23 @@
         } catch {}
       }
       RD.items = items.slice(0, 48).map((c) => ({ title: c.title, active: !!c.active, ts: c.ts }));
-      if (drawerOpen) rdRender(1);
+      if (drawerOpen) rdRender(true);
     }
 
     function openDrawer(mouseY) {
       if (!powerPrefs.hoverDrawer || isMainSidebarVisible()) return;
       rdCancelClose();
+      clearTimeout(RD.closeAnimTimer); RD.closeAnimTimer = 0;
       ensureDrawer();
       syncDrawerTheme();
-      rdLayout(mouseY);
-      // Start on the page holding the current conversation.
       const domItems = readDomConversations();
       const seed = domItems.length ? domItems : cachedDomConvs;
-      const activeIdx = seed.findIndex((c) => c.active);
-      RD.page = -1;
       RD.items = seed.slice(0, 48).map((c) => ({ title: c.title, active: !!c.active, ts: c.ts }));
+      rdLayout(mouseY);
 
       const wrap = drawerShadow.querySelector('.wrap');
       drawerOpen = true;
-      rdRender(1);
+      rdRender(true);
       wrap.classList.remove('open');
       void wrap.offsetWidth;
       wrap.classList.add('open');
@@ -3046,11 +3101,11 @@
       if (!drawerShadow) return;
       const doClose = () => {
         drawerOpen = false;
-        rdSetHot(-1, false);
+        rdSetHot(-1);
         drawerShadow?.querySelector('.wrap')?.classList.remove('open');
       };
       if (immediate) doClose();
-      else { RD.closing = true; hideTimer = setTimeout(doClose, 260); }
+      else { RD.closing = true; hideTimer = setTimeout(doClose, 220); }
     }
 
     function rdCancelClose() { clearTimeout(hideTimer); RD.closing = false; }
@@ -3058,11 +3113,13 @@
     function scheduleCloseDrawer() {
       if (!drawerOpen || RD.closing) return;
       RD.closing = true;
-      hideTimer = setTimeout(() => { RD.closing = false; closeDrawer(true); }, 260);
+      hideTimer = setTimeout(() => { RD.closing = false; closeDrawer(true); }, 220);
     }
 
     function isPointerNearRadial(x, y) {
-      return Math.hypot(x - RD.cx, y - RD.cy) <= RD.R + 52;
+      const r = drawerShadow?.querySelector('.wrap')?.getBoundingClientRect?.() || RD.rect;
+      if (!r) return false;
+      return x >= r.left - 18 && x <= r.right + 22 && y >= r.top - 16 && y <= r.bottom + 16;
     }
 
     // --- Settings: one window for every mod setting, styled after Antigravity's own Settings (Alt+Shift+S) ---
@@ -3135,7 +3192,7 @@
           { k: 'p.eqHoldSec', t: 'Silence delay', d: 'How long the equalizer waits before falling quiet.', type: 'range', min: 0, max: 30, step: 1, fmt: (v) => v + ' s' }
         ] }
       ] },
-      { id: 'updates', title: 'Updates', desc: 'Keep the mod up to date and optionally reinstall after Antigravity updates.', groups: [
+      { id: 'updates', title: 'Updates', desc: 'Keep the mod up to date and optionally reinstall after Antigravity updates.', intro: 'updates', groups: [
         { title: 'Updates', rows: [
           { k: 'w.autoUpdate', t: 'Automatic updates', d: 'Download new mod versions in the background and apply them when Antigravity restarts.', type: 'switch' },
           { k: 'w.autoReinstall', t: 'Auto-reinstall after Antigravity updates', d: 'Optional background check (every 5 min) that detects when an Antigravity update removes the mod and reinstalls it once Antigravity closes. Off by default.', type: 'switch' }
@@ -3271,6 +3328,7 @@
         '.act.sec:hover{background:' + fg(13) + ';filter:none}',
         '.act.danger{color:#ff8a8a;background:rgba(255,95,95,.12)}',
         '.act.danger:hover{background:rgba(255,95,95,.2);filter:none}',
+        '.act.inline{margin-top:0;white-space:nowrap}',
         '.cb-err{margin-top:12px;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,95,95,.45);background:rgba(255,95,95,.12);color:var(--aw-fg,#f2f7ff);font-size:12px}',
         '@media (prefers-reduced-motion:reduce){.dialog,.backdrop,.sw::after{transition:none}}'
       ].join(' ');
@@ -3287,7 +3345,7 @@
         b.type = 'button';
         b.dataset.page = p.id;
         b.textContent = p.title;
-        b.addEventListener('click', () => { setPage = p.id; setQuery = ''; powerShadow.querySelector('.search input').value = ''; renderSettings(); });
+        b.addEventListener('click', () => { setPage = p.id; setQuery = ''; powerShadow.querySelector('.search input').value = ''; renderSettings(); if (p.id === 'updates') window.__agyWallpaperUpdates?.refresh?.(); });
         pages.appendChild(b);
       }
       powerShadow.querySelector('.search input').addEventListener('input', (e) => { setQuery = e.target.value.trim().toLowerCase(); renderSettings(); });
@@ -3503,6 +3561,49 @@
       if (customBgErr) { const er = document.createElement('div'); er.className = 'cb-err'; er.textContent = customBgErr; content.appendChild(er); }
     }
 
+    let updatesUnsub = null;
+    function renderUpdatesSection(content) {
+      const api = window.__agyWallpaperUpdates;
+      if (!api || (typeof api.available === 'function' && !api.available())) return;
+      if (!updatesUnsub) {
+        updatesUnsub = api.subscribe(() => { if (powerOpen && setPage === 'updates') renderSettings(); });
+      }
+      const st = api.get() || { state: 'idle', version: '', notes: '', currentVersion: '' };
+      const cur = st.currentVersion && st.currentVersion !== '0.0.0' ? 'v' + st.currentVersion : '';
+      const busy = st.state === 'checking' || st.state === 'applying';
+      const box = document.createElement('div'); box.className = 'group'; box.style.marginTop = '20px';
+      const row = document.createElement('div'); row.className = 'row';
+      const txt = document.createElement('div'); txt.className = 'txt';
+      const title = document.createElement('div'); title.className = 't';
+      title.textContent = cur ? `ASCII Wallpapers ${cur}` : 'Mod updates';
+      const desc = document.createElement('div'); desc.className = 'd';
+      if (st.state === 'checking') desc.textContent = 'Checking for updates…';
+      else if (st.state === 'applying') desc.textContent = 'Applying update and restarting Antigravity…';
+      else if (st.state === 'ready') desc.textContent = (st.version ? `v${st.version} is ready to install.` : 'An update is ready to install.') + (st.notes ? ' ' + st.notes : '');
+      else if (st.state === 'up-to-date') desc.textContent = cur ? `You are up to date (${cur}).` : 'You are up to date.';
+      else if (st.state === 'error') desc.textContent = 'Could not check for updates. Check your connection and try again.';
+      else desc.textContent = 'Check GitHub for a newer release of the mod.';
+      txt.append(title, desc);
+      const ctl = document.createElement('div'); ctl.className = 'ctl';
+      const chkBtn = document.createElement('button');
+      chkBtn.type = 'button'; chkBtn.className = 'act sec inline check-updates-btn';
+      chkBtn.textContent = st.state === 'checking' ? 'Checking…' : 'Check for updates';
+      chkBtn.disabled = busy;
+      chkBtn.addEventListener('click', () => { api.check?.(); });
+      ctl.appendChild(chkBtn);
+      if (st.state === 'ready' || st.state === 'applying') {
+        const updBtn = document.createElement('button');
+        updBtn.type = 'button'; updBtn.className = 'act inline apply-updates-btn';
+        updBtn.textContent = st.state === 'applying' ? 'Updating…' : 'Update & Restart';
+        updBtn.disabled = st.state === 'applying';
+        updBtn.addEventListener('click', () => { api.apply?.(); });
+        ctl.appendChild(updBtn);
+      }
+      row.append(txt, ctl);
+      box.appendChild(row);
+      content.appendChild(box);
+    }
+
     function settingRow(row) {
       const el = document.createElement('div');
       el.className = 'row';
@@ -3556,6 +3657,7 @@
       content.append(h, lede);
       if (page.intro === 'acrylic') content.appendChild(acrylicHero());
       if (page.intro === 'custom') renderCustomBgSection(content);
+      if (page.intro === 'updates') renderUpdatesSection(content);
       for (const g of page.groups) {
         const rows = g.rows.filter(available);
         if (rows.length) addGroup(g, rows);
@@ -3577,6 +3679,7 @@
         input.value = '';
         powerShadow.querySelector('.main').scrollTop = 0;
         renderSettings();
+        if (setPage === 'updates') window.__agyWallpaperUpdates?.refresh?.();
         setTimeout(() => { try { input.focus({ preventScroll: true }); } catch {} }, 30);
       }
       powerShadow.querySelector('.backdrop')?.classList.toggle('open', powerOpen);
@@ -3587,17 +3690,16 @@
     // First-run hint, drawn in the wallpaper's own language: the shortcut lights up as a matrix of tiny tiles in the
     // bottom-right corner, holds while a slow light sweep passes over it, then dissolves. No card, no chrome.
     function showFirstRunToast() {
-      const SEEN_KEY = 'agyWelcomeSeen.v3';
-      try { if (localStorage.getItem(SEEN_KEY) === '1') return; } catch {}
+      if (welcomeSeen) return;
       let waited = 0;
       const ready = () => {
-        if (!document.body) return;
+        if (!document.body || welcomeSeen) return;
         if (!window.__agyActiveTheme && waited < 8000) { waited += 300; setTimeout(ready, 300); return; }
         show();
       };
-      setTimeout(ready, 900);
+      extrasLoaded.then(() => { if (!welcomeSeen) setTimeout(ready, 900); });
       function show() {
-        try { if (localStorage.getItem(SEEN_KEY) === '1') return; } catch {}
+        if (welcomeSeen) return;
         // 5x7 bitmaps for the few characters the hint needs.
         const FONT = {
           A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
@@ -3719,7 +3821,7 @@
         const start = () => { if (!raf) raf = requestAnimationFrame(draw); };
         const dismiss = (openSettings) => {
           if (phase === 'out' || phase === 'gone') return;
-          try { localStorage.setItem(SEEN_KEY, '1'); } catch {}
+          saveWelcomeSeen();
           clearTimeout(hideTimer);
           phase = 'out'; outAt = performance.now();
           wrap.classList.add('off');

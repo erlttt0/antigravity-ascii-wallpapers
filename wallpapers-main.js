@@ -37,6 +37,13 @@
     }
     return 0;
   }
+  function writePrefsMerged(patch){
+    const current=readPrefsRaw();
+    const data=JSON.stringify({...current,...patch});
+    const target=file(),tmp=`${target}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+    fs.mkdirSync(path.dirname(target),{recursive:true});
+    try{fs.writeFileSync(tmp,data,'utf8');fs.renameSync(tmp,target);}catch(e){try{fs.unlinkSync(tmp);}catch{}throw e;}
+  }
   ipcMain.handle('ascii-wallpapers:get',event=>{
     assertOrigin(event);
     return readPrefsRaw();
@@ -49,10 +56,50 @@
     try{p=JSON.parse(raw);}catch{throw Error('Invalid wallpaper preferences');}
     if(!p||typeof p!=='object'||Array.isArray(p)||!THEMES.has(p.theme)||!Number.isFinite(p.intensity)||p.intensity<15||p.intensity>100||typeof p.paused!=='boolean'||(p.reactive!==undefined&&typeof p.reactive!=='boolean')||(p.recolor!==undefined&&typeof p.recolor!=='boolean')||(p.glyphs!==undefined&&!['ascii','braille','blocks','katakana'].includes(p.glyphs))||(p.scale!==undefined&&!['fine','normal','chunky'].includes(p.scale))||(p.quota!==undefined&&typeof p.quota!=='boolean')||(p.modelSlider!==undefined&&typeof p.modelSlider!=='boolean')||(p.autoUpdate!==undefined&&typeof p.autoUpdate!=='boolean')||(p.favorites!==undefined&&(!Array.isArray(p.favorites)||p.favorites.some(id=>typeof id!=='string'||!THEMES.has(id)))))throw Error('Invalid wallpaper preferences');
     const favorites=Array.isArray(p.favorites)?[...new Set(p.favorites.filter(id=>THEMES.has(id)))]:[];
-    const data=JSON.stringify({[key]:JSON.stringify({theme:p.theme,intensity:p.intensity,paused:p.paused,reactive:p.reactive!==false,recolor:p.recolor!==false,glyphs:p.glyphs||'ascii',scale:p.scale||'normal',quota:p.quota!==false,modelSlider:p.modelSlider!==false,autoUpdate:p.autoUpdate!==false,favorites})});
-    const target=file(),tmp=`${target}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
-    fs.mkdirSync(path.dirname(target),{recursive:true});
-    try{fs.writeFileSync(tmp,data,'utf8');fs.renameSync(tmp,target);}catch(e){try{fs.unlinkSync(tmp);}catch{}throw e;}
+    writePrefsMerged({[key]:JSON.stringify({theme:p.theme,intensity:p.intensity,paused:p.paused,reactive:p.reactive!==false,recolor:p.recolor!==false,glyphs:p.glyphs||'ascii',scale:p.scale||'normal',quota:p.quota!==false,modelSlider:p.modelSlider!==false,autoUpdate:p.autoUpdate!==false,favorites})});
+  });
+  const EXTRA_KEYS=new Set(['agyPowerTools.v1','agyCleanStart.enabled.v1','agyWelcomeSeen.v3']);
+  ipcMain.handle('ascii-wallpapers:extras-save',(event,changes)=>{
+    assertOrigin(event);
+    if(!changes||typeof changes!=='object'||Array.isArray(changes))throw Error('Invalid wallpaper extras');
+    const keys=Object.keys(changes);
+    if(!keys.length||keys.some(k=>!EXTRA_KEYS.has(k)))throw Error('Invalid wallpaper extras');
+    const patch={};
+    for(const k of keys){
+      const raw=changes[k];
+      if(k==='agyCleanStart.enabled.v1'||k==='agyWelcomeSeen.v3'){
+        if(raw!=='0'&&raw!=='1')throw Error('Invalid wallpaper extras');
+        patch[k]=raw;
+        continue;
+      }
+      if(typeof raw!=='string'||raw.length>4096)throw Error('Invalid wallpaper extras');
+      let p;
+      try{p=JSON.parse(raw);}catch{throw Error('Invalid wallpaper extras');}
+      if(!p||typeof p!=='object'||Array.isArray(p))throw Error('Invalid wallpaper extras');
+      if((p.chatWidth!==undefined&&!['normal','wide','full'].includes(p.chatWidth))||
+         (p.bgMask!==undefined&&!['off','chat','always'].includes(p.bgMask))||
+         (p.perfProfile!==undefined&&!['quality','balanced','lite'].includes(p.perfProfile))||
+         (p.fontScale!==undefined&&(!Number.isFinite(p.fontScale)||p.fontScale<90||p.fontScale>125))||
+         (p.eqGain!==undefined&&(!Number.isFinite(p.eqGain)||p.eqGain<50||p.eqGain>250))||
+         (p.eqHoldSec!==undefined&&(!Number.isFinite(p.eqHoldSec)||p.eqHoldSec<0||p.eqHoldSec>30))||
+         (p.hoverDrawer!==undefined&&typeof p.hoverDrawer!=='boolean')||
+         (p.dialSort!==undefined&&!['recent','oldest','az'].includes(p.dialSort))||
+         (p.hideLogo!==undefined&&typeof p.hideLogo!=='boolean')||
+         (p.acrylicColor!==undefined&&(typeof p.acrylicColor!=='string'||!/^#[0-9a-f]{6}$/i.test(p.acrylicColor))))throw Error('Invalid wallpaper extras');
+      patch[k]=JSON.stringify({
+        chatWidth:p.chatWidth||'normal',
+        bgMask:p.bgMask||'chat',
+        perfProfile:p.perfProfile||'balanced',
+        fontScale:Number.isFinite(p.fontScale)?p.fontScale:100,
+        eqGain:Number.isFinite(p.eqGain)?p.eqGain:100,
+        eqHoldSec:Number.isFinite(p.eqHoldSec)?p.eqHoldSec:10,
+        hoverDrawer:p.hoverDrawer!==false,
+        dialSort:p.dialSort||'recent',
+        hideLogo:p.hideLogo===true,
+        acrylicColor:p.acrylicColor||'#8cd96c'
+      });
+    }
+    writePrefsMerged(patch);
   });
 
   // Versioned auto-updater: checks version.json on main; only downloads & stages when remote.version > installed version.
@@ -162,8 +209,8 @@ function alive(pid){if(!pid)return false;try{process.kill(pid,0);return true;}ca
         fs.writeFileSync(path.join(stageDir,'apply-update.cjs'),buildApplyHelper(),'utf8');
         updateStatus={state:'ready',version:remoteVer,notes:remoteNotes,currentVersion:CURRENT_VERSION,dir:stageDir};
         return updateStatus;
-      }catch{
-        updateStatus=prev.state==='ready'?prev:{state:'idle',version:'',notes:'',currentVersion:CURRENT_VERSION,dir:''};
+      }catch(e){
+        updateStatus=prev.state==='ready'?prev:{state:force?'error':'idle',version:'',notes:force?String(e?.message||'').slice(0,120):'',currentVersion:CURRENT_VERSION,dir:''};
         return updateStatus;
       }finally{
         checkInFlight=null;
@@ -416,7 +463,53 @@ function alive(pid){if(!pid)return false;try{process.kill(pid,0);return true;}ca
 
     const hiddenCurtains = new Set();
     const acrylicBoundWins = new WeakSet();
+    const guardedSurfaces = new WeakMap();
     let glassMode = 'none';
+
+    function guardSurfaceBg(target) {
+      if (!target || typeof target !== 'object' || typeof target.setBackgroundColor !== 'function') return;
+      if (guardedSurfaces.has(target)) return;
+      const entry = { orig: target.setBackgroundColor, lastOpaque: null };
+      const wrapped = function (color) {
+        if (color && String(color).toLowerCase() !== '#00000000') {
+          entry.lastOpaque = color;
+          if (glassMode === 'acrylic') return entry.orig.call(this, '#00000000');
+        }
+        return entry.orig.call(this, color);
+      };
+      try {
+        target.setBackgroundColor = wrapped;
+        guardedSurfaces.set(target, entry);
+      } catch {}
+    }
+
+    function restoreSurfaceBg(target) {
+      const entry = target && typeof target === 'object' ? guardedSurfaces.get(target) : null;
+      if (entry && entry.lastOpaque) {
+        try { entry.orig.call(target, entry.lastOpaque); } catch {}
+      }
+    }
+
+    function enforceAcrylicTransparency(win, senderWc) {
+      if (!win || win.isDestroyed?.()) return;
+      guardSurfaceBg(win);
+      try { win.setBackgroundColor?.('#00000000'); } catch {}
+      walkViews(win.contentView, (v) => {
+        guardSurfaceBg(v);
+        try { v.setBackgroundColor?.('#00000000'); } catch {}
+        if (!senderWc) return;
+        try {
+          const wc = v.webContents;
+          if (wc && wc !== senderWc && !wc.isDestroyed?.()) {
+            const url = wc.getURL?.() || '';
+            if (url.startsWith('data:text/html')) {
+              v.setVisible?.(false);
+              hiddenCurtains.add(v);
+            }
+          }
+        } catch {}
+      });
+    }
 
     function notifyWindowFocus(win, focused) {
       walkViews(win?.contentView, (v) => {
@@ -442,7 +535,7 @@ function alive(pid){if(!pid)return false;try{process.kill(pid,0);return true;}ca
       win.on('focus', () => {
         if (glassMode !== 'acrylic' || win.isDestroyed?.()) return;
         notifyWindowFocus(win, true);
-        try { win.setBackgroundColor?.('#00000000'); } catch {}
+        enforceAcrylicTransparency(win, null);
         try { if (typeof win.setBackgroundMaterial === 'function') win.setBackgroundMaterial('acrylic'); } catch {}
         applyDwmBackdrop(win, 'acrylic');
       });
@@ -503,25 +596,12 @@ function alive(pid){if(!pid)return false;try{process.kill(pid,0);return true;}ca
         try {
           if (enable) {
             bindAcrylicFocusHandlers(win);
-            win.setBackgroundColor?.('#00000000');
+            enforceAcrylicTransparency(win, senderWc);
             if (typeof win.setBackgroundMaterial === 'function') {
               win.setBackgroundMaterial('acrylic');
             }
             applyDwmBackdrop(win, 'acrylic');
             notifyWindowFocus(win, win.isFocused?.() !== false);
-            walkViews(win.contentView, (v) => {
-              try { v.setBackgroundColor?.('#00000000'); } catch {}
-              try {
-                const wc = v.webContents;
-                if (wc && wc !== senderWc && !wc.isDestroyed?.()) {
-                  const url = wc.getURL?.() || '';
-                  if (url.startsWith('data:text/html')) {
-                    v.setVisible?.(false);
-                    hiddenCurtains.add(v);
-                  }
-                }
-              } catch {}
-            });
           } else {
             if (typeof win.setBackgroundMaterial === 'function') win.setBackgroundMaterial('none');
             applyDwmBackdrop(win, 'none');
@@ -529,6 +609,8 @@ function alive(pid){if(!pid)return false;try{process.kill(pid,0);return true;}ca
               try { v.setVisible?.(true); } catch {}
               hiddenCurtains.delete(v);
             }
+            restoreSurfaceBg(win);
+            walkViews(win.contentView, restoreSurfaceBg);
           }
           ok = true;
         } catch {}
